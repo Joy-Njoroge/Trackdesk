@@ -8,43 +8,56 @@ import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import {
-  mockTickets,
-  mockUsers,
-  type Ticket,
-  type TicketStatus,
-  type TicketPriority,
-  type TicketCategory,
-  simulateApiCall,
-} from "@/lib/data"
+import { getTickets, getUsers, updateTicket, logActivity, type DatabaseTicket, type DatabaseUser } from "@/lib/database"
 import { useAuth } from "@/lib/auth"
 import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
-import { TicketIcon, PlusCircle } from "lucide-react"
+import { TicketIcon, PlusCircle, Loader2 } from "lucide-react"
 import Link from "next/link"
 import { toast } from "@/hooks/use-toast"
 
 export default function ITTicketsPage() {
   const { user, isAuthenticated, isITStaff, isLoading } = useAuth()
   const router = useRouter()
-  const [tickets, setTickets] = useState<Ticket[]>(mockTickets)
+  const [tickets, setTickets] = useState<DatabaseTicket[]>([])
+  const [itStaffUsers, setItStaffUsers] = useState<DatabaseUser[]>([])
   const [searchTerm, setSearchTerm] = useState("")
-  const [filterStatus, setFilterStatus] = useState<TicketStatus | "All">("All")
-  const [filterPriority, setFilterPriority] = useState<TicketPriority | "All">("All")
-  const [filterCategory, setFilterCategory] = useState<TicketCategory | "All">("All")
+  const [filterStatus, setFilterStatus] = useState<DatabaseTicket["status"] | "All">("All")
+  const [filterPriority, setFilterPriority] = useState<DatabaseTicket["priority"] | "All">("All")
+  const [filterCategory, setFilterCategory] = useState<string | "All">("All")
   const [filterAssignedTo, setFilterAssignedTo] = useState<string | "All">("All")
   const [isUpdatingTicket, setIsUpdatingTicket] = useState(false)
+  const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     if (!isLoading && (!isAuthenticated || !isITStaff)) {
       router.replace("/login")
+    } else if (!isLoading && isAuthenticated && isITStaff) {
+      loadData()
     }
   }, [isAuthenticated, isITStaff, isLoading, router])
+
+  const loadData = async () => {
+    try {
+      setLoading(true)
+      const [ticketsData, usersData] = await Promise.all([getTickets(), getUsers()])
+      setTickets(ticketsData)
+      const itUsers = usersData.filter((u) => u.role === "it_technician" || u.role === "it_admin")
+      setItStaffUsers(itUsers)
+    } catch (error) {
+      console.error("[v0] Error loading IT tickets data:", error)
+    } finally {
+      setLoading(false)
+    }
+  }
 
   if (isLoading || !isAuthenticated || !isITStaff) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-blue-50 to-purple-50">
-        <p>Loading IT tickets...</p>
+        <div className="flex items-center gap-2">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          <p>Loading IT tickets...</p>
+        </div>
       </div>
     )
   }
@@ -58,62 +71,70 @@ export default function ITTicketsPage() {
       return
     }
 
-    const assignedUser = assignedToId ? mockUsers.find((u) => u.id === assignedToId) : undefined
-    const updatedTicket = {
-      ...targetTicket,
-      assignedToId: assignedUser?.id,
-      assignedTo: assignedUser?.name,
-      status: assignedUser ? ("In Progress" as TicketStatus) : ("Open" as TicketStatus), // Set to In Progress if assigned, else Open
-      updatedAt: new Date().toISOString(),
-    }
-
     try {
-      const index = mockTickets.findIndex((t) => t.id === ticketId)
-      if (index !== -1) {
-        mockTickets[index] = updatedTicket
-      }
-      setTickets((prev) => prev.map((t) => (t.id === ticketId ? updatedTicket : t)))
-      await simulateApiCall(updatedTicket)
-      toast({
-        title: "Ticket Assigned",
-        description: `Ticket ${ticketId} assigned to ${assignedUser?.name || "Unassigned"}.`,
+      const success = await updateTicket(ticketId, {
+        assigned_to: assignedToId === "Unassigned" ? null : assignedToId,
+        status: assignedToId && assignedToId !== "Unassigned" ? "in_progress" : "open",
       })
+
+      if (success) {
+        await logActivity({
+          user_id: user?.id,
+          action: "Ticket Assigned",
+          resource_type: "ticket",
+          resource_id: ticketId,
+          details: { assigned_to: assignedToId },
+        })
+
+        // Refresh tickets
+        await loadData()
+
+        const assignedUser = itStaffUsers.find((u) => u.id === assignedToId)
+        toast({
+          title: "Ticket Assigned",
+          description: `Ticket ${ticketId} assigned to ${assignedUser?.name || "Unassigned"}.`,
+        })
+      } else {
+        throw new Error("Failed to assign ticket")
+      }
     } catch (error) {
+      console.error("[v0] Error assigning ticket:", error)
       toast({ title: "Error", description: "Failed to assign ticket.", variant: "destructive" })
     } finally {
       setIsUpdatingTicket(false)
     }
   }
 
-  const handleUpdateTicketStatus = async (ticketId: string, newStatus: TicketStatus) => {
+  const handleUpdateTicketStatus = async (ticketId: string, newStatus: DatabaseTicket["status"]) => {
     setIsUpdatingTicket(true)
-    const targetTicket = tickets.find((t) => t.id === ticketId)
-    if (!targetTicket) {
-      toast({ title: "Error", description: "Ticket not found.", variant: "destructive" })
-      setIsUpdatingTicket(false)
-      return
-    }
-
-    const updatedTicket = {
-      ...targetTicket,
-      status: newStatus,
-      updatedAt: new Date().toISOString(),
-      resolvedAt: newStatus === "Resolved" ? new Date().toISOString() : targetTicket.resolvedAt,
-      closedAt: newStatus === "Closed" ? new Date().toISOString() : targetTicket.closedAt,
-    }
 
     try {
-      const index = mockTickets.findIndex((t) => t.id === ticketId)
-      if (index !== -1) {
-        mockTickets[index] = updatedTicket
-      }
-      setTickets((prev) => prev.map((t) => (t.id === ticketId ? updatedTicket : t)))
-      await simulateApiCall(updatedTicket)
-      toast({
-        title: "Ticket Status Updated",
-        description: `Ticket ${ticketId} status changed to ${newStatus}.`,
+      const success = await updateTicket(ticketId, {
+        status: newStatus,
+        resolved_at: newStatus === "resolved" ? new Date().toISOString() : null,
       })
+
+      if (success) {
+        await logActivity({
+          user_id: user?.id,
+          action: "Ticket Status Updated",
+          resource_type: "ticket",
+          resource_id: ticketId,
+          details: { status: newStatus },
+        })
+
+        // Refresh tickets
+        await loadData()
+
+        toast({
+          title: "Ticket Status Updated",
+          description: `Ticket ${ticketId} status changed to ${newStatus}.`,
+        })
+      } else {
+        throw new Error("Failed to update ticket status")
+      }
     } catch (error) {
+      console.error("[v0] Error updating ticket status:", error)
       toast({ title: "Error", description: "Failed to update ticket status.", variant: "destructive" })
     } finally {
       setIsUpdatingTicket(false)
@@ -124,53 +145,47 @@ export default function ITTicketsPage() {
     const matchesSearch =
       ticket.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
       ticket.description.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      ticket.reportedBy.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      ticket.department.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (ticket.requester?.name && ticket.requester.name.toLowerCase().includes(searchTerm.toLowerCase())) ||
+      (ticket.requester?.department && ticket.requester.department.toLowerCase().includes(searchTerm.toLowerCase())) ||
       ticket.id.toLowerCase().includes(searchTerm.toLowerCase())
 
     const matchesStatus = filterStatus === "All" || ticket.status === filterStatus
     const matchesPriority = filterPriority === "All" || ticket.priority === filterPriority
     const matchesCategory = filterCategory === "All" || ticket.category === filterCategory
-    const matchesAssignedTo = filterAssignedTo === "All" || ticket.assignedToId === filterAssignedTo
+    const matchesAssignedTo = filterAssignedTo === "All" || ticket.assigned_to === filterAssignedTo
 
     return matchesSearch && matchesStatus && matchesPriority && matchesCategory && matchesAssignedTo
   })
 
-  const getPriorityBadgeVariant = (priority: Ticket["priority"]) => {
+  const getPriorityBadgeVariant = (priority: DatabaseTicket["priority"]) => {
     switch (priority) {
-      case "Critical":
+      case "urgent":
         return "destructive"
-      case "High":
+      case "high":
         return "default"
-      case "Medium":
+      case "medium":
         return "secondary"
-      case "Low":
+      case "low":
         return "outline"
       default:
         return "outline"
     }
   }
 
-  const getStatusBadgeVariant = (status: Ticket["status"]) => {
+  const getStatusBadgeVariant = (status: DatabaseTicket["status"]) => {
     switch (status) {
-      case "Open":
+      case "open":
         return "destructive"
-      case "In Progress":
+      case "in_progress":
         return "default"
-      case "Pending User":
+      case "resolved":
         return "secondary"
-      case "Resolved":
-        return "success"
-      case "Closed":
+      case "closed":
         return "outline"
-      case "Reopened":
-        return "warning"
       default:
         return "outline"
     }
   }
-
-  const itStaffUsers = mockUsers.filter((u) => u.role === "it_technician" || u.role === "admin")
 
   return (
     <div className="flex flex-col w-full min-h-screen bg-gray-50">
@@ -209,18 +224,19 @@ export default function ITTicketsPage() {
               </div>
               <div>
                 <Label htmlFor="filterStatus">Status</Label>
-                <Select value={filterStatus} onValueChange={(value: TicketStatus | "All") => setFilterStatus(value)}>
+                <Select
+                  value={filterStatus}
+                  onValueChange={(value: DatabaseTicket["status"] | "All") => setFilterStatus(value)}
+                >
                   <SelectTrigger id="filterStatus" className="mt-1">
                     <SelectValue placeholder="Filter by Status" />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="All">All Statuses</SelectItem>
-                    <SelectItem value="Open">Open</SelectItem>
-                    <SelectItem value="In Progress">In Progress</SelectItem>
-                    <SelectItem value="Pending User">Pending User</SelectItem>
-                    <SelectItem value="Resolved">Resolved</SelectItem>
-                    <SelectItem value="Closed">Closed</SelectItem>
-                    <SelectItem value="Reopened">Reopened</SelectItem>
+                    <SelectItem value="open">Open</SelectItem>
+                    <SelectItem value="in_progress">In Progress</SelectItem>
+                    <SelectItem value="resolved">Resolved</SelectItem>
+                    <SelectItem value="closed">Closed</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -228,36 +244,17 @@ export default function ITTicketsPage() {
                 <Label htmlFor="filterPriority">Priority</Label>
                 <Select
                   value={filterPriority}
-                  onValueChange={(value: TicketPriority | "All") => setFilterPriority(value)}
+                  onValueChange={(value: DatabaseTicket["priority"] | "All") => setFilterPriority(value)}
                 >
                   <SelectTrigger id="filterPriority" className="mt-1">
                     <SelectValue placeholder="Filter by Priority" />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="All">All Priorities</SelectItem>
-                    <SelectItem value="Low">Low</SelectItem>
-                    <SelectItem value="Medium">Medium</SelectItem>
-                    <SelectItem value="High">High</SelectItem>
-                    <SelectItem value="Critical">Critical</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <Label htmlFor="filterCategory">Category</Label>
-                <Select
-                  value={filterCategory}
-                  onValueChange={(value: TicketCategory | "All") => setFilterCategory(value)}
-                >
-                  <SelectTrigger id="filterCategory" className="mt-1">
-                    <SelectValue placeholder="Filter by Category" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="All">All Categories</SelectItem>
-                    <SelectItem value="Hardware">Hardware</SelectItem>
-                    <SelectItem value="Software">Software</SelectItem>
-                    <SelectItem value="Network">Network</SelectItem>
-                    <SelectItem value="Access">Access</SelectItem>
-                    <SelectItem value="Other">Other</SelectItem>
+                    <SelectItem value="low">Low</SelectItem>
+                    <SelectItem value="medium">Medium</SelectItem>
+                    <SelectItem value="high">High</SelectItem>
+                    <SelectItem value="urgent">Urgent</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -281,95 +278,107 @@ export default function ITTicketsPage() {
             </div>
           </CardHeader>
           <CardContent>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>ID</TableHead>
-                  <TableHead>Title</TableHead>
-                  <TableHead>Reporter</TableHead>
-                  <TableHead>Department</TableHead>
-                  <TableHead>Category</TableHead>
-                  <TableHead>Priority</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Assigned To</TableHead>
-                  <TableHead>Created At</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredTickets.length === 0 ? (
+            {loading ? (
+              <div className="flex items-center justify-center py-8">
+                <Loader2 className="h-6 w-6 animate-spin mr-2" />
+                <span>Loading tickets...</span>
+              </div>
+            ) : (
+              <Table>
+                <TableHeader>
                   <TableRow>
-                    <TableCell colSpan={10} className="text-center py-4 text-muted-foreground">
-                      No tickets found matching your criteria.
-                    </TableCell>
+                    <TableHead>ID</TableHead>
+                    <TableHead>Title</TableHead>
+                    <TableHead>Reporter</TableHead>
+                    <TableHead>Department</TableHead>
+                    <TableHead>Category</TableHead>
+                    <TableHead>Priority</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Assigned To</TableHead>
+                    <TableHead>Created At</TableHead>
+                    <TableHead className="text-right">Actions</TableHead>
                   </TableRow>
-                ) : (
-                  filteredTickets.map((ticket) => (
-                    <TableRow key={ticket.id}>
-                      <TableCell className="font-medium">{ticket.id}</TableCell>
-                      <TableCell className="max-w-[200px] truncate">{ticket.title}</TableCell>
-                      <TableCell>{ticket.reportedBy}</TableCell>
-                      <TableCell>{ticket.department}</TableCell>
-                      <TableCell>{ticket.category}</TableCell>
-                      <TableCell>
-                        <Badge variant={getPriorityBadgeVariant(ticket.priority)}>{ticket.priority}</Badge>
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={getStatusBadgeVariant(ticket.status)}>{ticket.status}</Badge>
-                      </TableCell>
-                      <TableCell>
-                        <Select
-                          value={ticket.assignedToId || "Unassigned"}
-                          onValueChange={(value) =>
-                            handleAssignTicket(ticket.id, value === "Unassigned" ? undefined : value)
-                          }
-                          disabled={isUpdatingTicket}
-                        >
-                          <SelectTrigger className="w-[140px] h-8">
-                            <SelectValue placeholder="Assign" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="Unassigned">Unassigned</SelectItem>
-                            {itStaffUsers.map((itUser) => (
-                              <SelectItem key={itUser.id} value={itUser.id}>
-                                {itUser.name}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </TableCell>
-                      <TableCell>{new Date(ticket.createdAt).toLocaleDateString()}</TableCell>
-                      <TableCell className="text-right">
-                        <div className="flex justify-end gap-2">
-                          <Link href={`/tickets/${ticket.id}`}>
-                            <Button variant="outline" size="sm">
-                              View
-                            </Button>
-                          </Link>
-                          <Select
-                            value={ticket.status}
-                            onValueChange={(value: TicketStatus) => handleUpdateTicketStatus(ticket.id, value)}
-                            disabled={isUpdatingTicket}
-                          >
-                            <SelectTrigger className="w-[120px] h-8">
-                              <SelectValue placeholder="Update Status" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="Open">Open</SelectItem>
-                              <SelectItem value="In Progress">In Progress</SelectItem>
-                              <SelectItem value="Pending User">Pending User</SelectItem>
-                              <SelectItem value="Resolved">Resolved</SelectItem>
-                              <SelectItem value="Closed">Closed</SelectItem>
-                              <SelectItem value="Reopened">Reopened</SelectItem>
-                            </SelectContent>
-                          </Select>
-                        </div>
+                </TableHeader>
+                <TableBody>
+                  {filteredTickets.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={10} className="text-center py-4 text-muted-foreground">
+                        No tickets found matching your criteria.
                       </TableCell>
                     </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
+                  ) : (
+                    filteredTickets.map((ticket) => (
+                      <TableRow key={ticket.id}>
+                        <TableCell className="font-medium">{ticket.id}</TableCell>
+                        <TableCell className="max-w-[200px] truncate">{ticket.title}</TableCell>
+                        <TableCell>{ticket.requester?.name || "N/A"}</TableCell>
+                        <TableCell>{ticket.requester?.department || "N/A"}</TableCell>
+                        <TableCell>{ticket.category || "N/A"}</TableCell>
+                        <TableCell>
+                          <Badge variant={getPriorityBadgeVariant(ticket.priority)}>
+                            {ticket.priority.charAt(0).toUpperCase() + ticket.priority.slice(1)}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={getStatusBadgeVariant(ticket.status)}>
+                            {ticket.status.replace("_", " ").charAt(0).toUpperCase() +
+                              ticket.status.replace("_", " ").slice(1)}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          <Select
+                            value={ticket.assigned_to || "Unassigned"}
+                            onValueChange={(value) =>
+                              handleAssignTicket(ticket.id, value === "Unassigned" ? undefined : value)
+                            }
+                            disabled={isUpdatingTicket}
+                          >
+                            <SelectTrigger className="w-[140px] h-8">
+                              <SelectValue placeholder="Assign" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="Unassigned">Unassigned</SelectItem>
+                              {itStaffUsers.map((itUser) => (
+                                <SelectItem key={itUser.id} value={itUser.id}>
+                                  {itUser.name}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </TableCell>
+                        <TableCell>{new Date(ticket.created_at).toLocaleDateString()}</TableCell>
+                        <TableCell className="text-right">
+                          <div className="flex justify-end gap-2">
+                            <Link href={`/tickets/${ticket.id}`}>
+                              <Button variant="outline" size="sm">
+                                View
+                              </Button>
+                            </Link>
+                            <Select
+                              value={ticket.status}
+                              onValueChange={(value: DatabaseTicket["status"]) =>
+                                handleUpdateTicketStatus(ticket.id, value)
+                              }
+                              disabled={isUpdatingTicket}
+                            >
+                              <SelectTrigger className="w-[120px] h-8">
+                                <SelectValue placeholder="Update Status" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="open">Open</SelectItem>
+                                <SelectItem value="in_progress">In Progress</SelectItem>
+                                <SelectItem value="resolved">Resolved</SelectItem>
+                                <SelectItem value="closed">Closed</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  )}
+                </TableBody>
+              </Table>
+            )}
           </CardContent>
         </Card>
       </main>

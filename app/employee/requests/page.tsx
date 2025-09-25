@@ -7,53 +7,69 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { mockAssetRequests, type AssetRequest } from "@/lib/data"
+import { getAssetRequestsByUserId, type DatabaseAssetRequest } from "@/lib/database"
 import { useAuth } from "@/lib/auth"
 import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
-import { FileText, PlusCircle } from "lucide-react"
+import { FileText, PlusCircle, Loader2 } from "lucide-react"
 import Link from "next/link"
 
 export default function EmployeeRequestsPage() {
   const { user, isAuthenticated, isEmployee, isLoading } = useAuth()
   const router = useRouter()
-  const [requests, setRequests] = useState<AssetRequest[]>([])
+  const [requests, setRequests] = useState<DatabaseAssetRequest[]>([])
   const [searchTerm, setSearchTerm] = useState("")
+  const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     if (!isLoading && (!isAuthenticated || !isEmployee)) {
       router.replace("/login")
     } else if (!isLoading && isAuthenticated && user) {
-      setRequests(mockAssetRequests.filter((req) => req.requestedById === user.id))
+      loadUserRequests()
     }
   }, [isAuthenticated, isEmployee, isLoading, router, user])
+
+  const loadUserRequests = async () => {
+    if (!user) return
+
+    try {
+      setLoading(true)
+      const userRequests = await getAssetRequestsByUserId(user.id)
+      setRequests(userRequests)
+    } catch (error) {
+      console.error("[v0] Error loading user requests:", error)
+    } finally {
+      setLoading(false)
+    }
+  }
 
   if (isLoading || !isAuthenticated || !isEmployee) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-blue-50 to-purple-50">
-        <p>Loading requests...</p>
+        <div className="flex items-center gap-2">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          <p>Loading requests...</p>
+        </div>
       </div>
     )
   }
 
   const filteredRequests = requests.filter(
     (request) =>
-      request.assetType.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      request.reason.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      request.asset_type.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      request.justification.toLowerCase().includes(searchTerm.toLowerCase()) ||
       request.status.toLowerCase().includes(searchTerm.toLowerCase()),
   )
 
-  const getStatusBadgeVariant = (status: AssetRequest["status"]) => {
+  const getStatusBadgeVariant = (status: DatabaseAssetRequest["status"]) => {
     switch (status) {
-      case "Pending":
+      case "pending":
         return "secondary"
-      case "Approved":
+      case "approved":
         return "default"
-      case "Rejected":
+      case "rejected":
         return "destructive"
-      case "Fulfilled":
-        return "success"
-      case "Cancelled":
+      case "fulfilled":
         return "outline"
       default:
         return "outline"
@@ -89,7 +105,7 @@ export default function EmployeeRequestsPage() {
                 <Label htmlFor="search">Search Requests</Label>
                 <Input
                   id="search"
-                  placeholder="Search by asset type, reason, or status..."
+                  placeholder="Search by asset type, justification, or status..."
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   className="mt-1"
@@ -98,42 +114,49 @@ export default function EmployeeRequestsPage() {
             </div>
           </CardHeader>
           <CardContent>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Request ID</TableHead>
-                  <TableHead>Asset Type</TableHead>
-                  <TableHead>Reason</TableHead>
-                  <TableHead>Urgency</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Request Date</TableHead>
-                  <TableHead>Resolution Notes</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredRequests.length === 0 ? (
+            {loading ? (
+              <div className="flex items-center justify-center py-8">
+                <Loader2 className="h-6 w-6 animate-spin mr-2" />
+                <span>Loading requests...</span>
+              </div>
+            ) : (
+              <Table>
+                <TableHeader>
                   <TableRow>
-                    <TableCell colSpan={7} className="text-center py-4 text-muted-foreground">
-                      No asset requests found matching your criteria.
-                    </TableCell>
+                    <TableHead>Request ID</TableHead>
+                    <TableHead>Asset Type</TableHead>
+                    <TableHead>Justification</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Request Date</TableHead>
+                    <TableHead>Approved By</TableHead>
                   </TableRow>
-                ) : (
-                  filteredRequests.map((request) => (
-                    <TableRow key={request.id}>
-                      <TableCell className="font-medium">{request.id}</TableCell>
-                      <TableCell>{request.assetType}</TableCell>
-                      <TableCell className="max-w-[200px] truncate">{request.reason}</TableCell>
-                      <TableCell>{request.urgency}</TableCell>
-                      <TableCell>
-                        <Badge variant={getStatusBadgeVariant(request.status)}>{request.status}</Badge>
+                </TableHeader>
+                <TableBody>
+                  {filteredRequests.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={6} className="text-center py-4 text-muted-foreground">
+                        No asset requests found matching your criteria.
                       </TableCell>
-                      <TableCell>{new Date(request.requestDate).toLocaleDateString()}</TableCell>
-                      <TableCell className="max-w-[200px] truncate">{request.resolutionNotes || "N/A"}</TableCell>
                     </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
+                  ) : (
+                    filteredRequests.map((request) => (
+                      <TableRow key={request.id}>
+                        <TableCell className="font-medium">{request.id}</TableCell>
+                        <TableCell>{request.asset_type}</TableCell>
+                        <TableCell className="max-w-[200px] truncate">{request.justification}</TableCell>
+                        <TableCell>
+                          <Badge variant={getStatusBadgeVariant(request.status)}>
+                            {request.status.charAt(0).toUpperCase() + request.status.slice(1)}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>{new Date(request.created_at).toLocaleDateString()}</TableCell>
+                        <TableCell>{request.approver?.name || "N/A"}</TableCell>
+                      </TableRow>
+                    ))
+                  )}
+                </TableBody>
+              </Table>
+            )}
           </CardContent>
         </Card>
       </main>

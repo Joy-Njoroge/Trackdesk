@@ -12,39 +12,34 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { toast } from "@/hooks/use-toast"
 import {
-  type Ticket,
-  type TicketCategory,
-  type TicketPriority,
-  type TicketStatus,
-  mockTickets,
-  mockUsers,
-  simulateApiCall,
-  mockSystemActivity,
-} from "@/lib/data"
+  createTicket,
+  updateTicket,
+  getUsers,
+  logActivity,
+  type DatabaseTicket,
+  type DatabaseUser,
+} from "@/lib/database"
 import { useAuth } from "@/lib/auth"
 import { Loader2 } from "lucide-react"
 
 interface TicketFormProps {
-  initialData?: Ticket | null
+  initialData?: DatabaseTicket | null
   onSuccess?: () => void
 }
 
 export default function TicketForm({ initialData = null, onSuccess }: TicketFormProps) {
   const { user, isAuthenticated, isITStaff, isLoading: authLoading } = useAuth()
   const router = useRouter()
-  const [formData, setFormData] = useState<Partial<Ticket>>(
-    initialData || {
-      title: "",
-      description: "",
-      category: "Hardware",
-      priority: "Medium",
-      status: "Open",
-      assignedTo: undefined,
-      assignedToId: undefined,
-      resolutionNotes: undefined,
-    },
-  )
+  const [formData, setFormData] = useState<Partial<DatabaseTicket>>({
+    title: initialData?.title || "",
+    description: initialData?.description || "",
+    category: initialData?.category || "Hardware",
+    priority: initialData?.priority || "medium",
+    status: initialData?.status || "open",
+    assigned_to: initialData?.assigned_to || undefined,
+  })
   const [loading, setLoading] = useState(false)
+  const [itStaffUsers, setItStaffUsers] = useState<DatabaseUser[]>([])
 
   useEffect(() => {
     if (!authLoading && (!isAuthenticated || !isITStaff)) {
@@ -53,10 +48,13 @@ export default function TicketForm({ initialData = null, onSuccess }: TicketForm
   }, [isAuthenticated, isITStaff, authLoading, router])
 
   useEffect(() => {
-    if (initialData) {
-      setFormData(initialData)
+    const loadItStaff = async () => {
+      const users = await getUsers()
+      const itUsers = users.filter((u) => u.role === "it_technician" || u.role === "it_admin")
+      setItStaffUsers(itUsers)
     }
-  }, [initialData])
+    loadItStaff()
+  }, [])
 
   if (authLoading || !isAuthenticated || !isITStaff) {
     return (
@@ -71,12 +69,15 @@ export default function TicketForm({ initialData = null, onSuccess }: TicketForm
     setFormData((prev) => ({ ...prev, [id]: value }))
   }
 
-  const handleSelectChange = (id: keyof Ticket, value: string) => {
+  const handleSelectChange = (id: keyof DatabaseTicket, value: string) => {
     setFormData((prev) => ({ ...prev, [id]: value }))
   }
 
   const handleAssignedToChange = (value: string) => {
-    setFormData((prev) => ({ ...prev, assignedToId: value }))
+    setFormData((prev) => ({
+      ...prev,
+      assigned_to: value === "Unassigned" ? null : value,
+    }))
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -89,61 +90,60 @@ export default function TicketForm({ initialData = null, onSuccess }: TicketForm
       return
     }
 
-    const newTicket: Ticket = {
-      id: initialData?.id || `TKT${String(mockTickets.length + 1).padStart(3, "0")}`,
-      title: formData.title || "",
-      description: formData.description || "",
-      category: (formData.category || "Hardware") as TicketCategory,
-      priority: (formData.priority || "Medium") as TicketPriority,
-      status: (formData.status || "Open") as TicketStatus,
-      reportedBy: initialData?.reportedBy || user.name,
-      reportedById: initialData?.reportedById || user.id,
-      department: initialData?.department || user.department,
-      createdAt: initialData?.createdAt || new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      assignedTo: formData.assignedTo || undefined,
-      assignedToId: formData.assignedToId || undefined,
-      resolutionNotes: formData.resolutionNotes || undefined,
-      resolvedAt: formData.resolvedAt || undefined,
-      closedAt: formData.closedAt || undefined,
-      comments: initialData?.comments || [],
-    }
-
     try {
       if (initialData) {
-        // Update existing ticket
-        const index = mockTickets.findIndex((t) => t.id === initialData.id)
-        if (index !== -1) {
-          mockTickets[index] = newTicket
+        const success = await updateTicket(initialData.id, {
+          title: formData.title || "",
+          description: formData.description || "",
+          category: formData.category || "Hardware",
+          priority: (formData.priority as "low" | "medium" | "high" | "urgent") || "medium",
+          status: (formData.status as "open" | "in_progress" | "resolved" | "closed") || "open",
+          assigned_to: formData.assigned_to || null,
+          resolved_at: formData.status === "resolved" ? new Date().toISOString() : null,
+        })
+
+        if (success) {
+          await logActivity({
+            user_id: user.id,
+            action: "Ticket Updated",
+            resource_type: "ticket",
+            resource_id: initialData.id,
+            details: { title: formData.title, status: formData.status },
+          })
+          toast({ title: "Ticket Updated", description: `Ticket has been updated successfully.` })
+        } else {
+          throw new Error("Failed to update ticket")
         }
-        mockSystemActivity.push({
-          id: `ACT${String(mockSystemActivity.length + 1).padStart(3, "0")}`,
-          userId: user.id,
-          userName: user.name,
-          action: "Ticket Update",
-          details: `Updated ticket ${newTicket.id} (${newTicket.title}).`,
-          timestamp: new Date().toISOString(),
-          category: "ticket",
-        })
-        toast({ title: "Ticket Updated", description: `Ticket ${newTicket.id} has been updated.` })
       } else {
-        // Add new ticket
-        mockTickets.push(newTicket)
-        mockSystemActivity.push({
-          id: `ACT${String(mockSystemActivity.length + 1).padStart(3, "0")}`,
-          userId: user.id,
-          userName: user.name,
-          action: "Ticket Creation",
-          details: `Created new ticket ${newTicket.id} (${newTicket.title}).`,
-          timestamp: new Date().toISOString(),
-          category: "ticket",
+        const newTicket = await createTicket({
+          title: formData.title || "",
+          description: formData.description || "",
+          category: formData.category || "Hardware",
+          priority: (formData.priority as "low" | "medium" | "high" | "urgent") || "medium",
+          status: "open",
+          requester_id: user.id,
+          assigned_to: formData.assigned_to || null,
+          asset_id: null,
         })
-        toast({ title: "Ticket Created", description: `New ticket ${newTicket.id} has been added.` })
+
+        if (newTicket) {
+          await logActivity({
+            user_id: user.id,
+            action: "Ticket Created",
+            resource_type: "ticket",
+            resource_id: newTicket.id,
+            details: { title: newTicket.title, category: newTicket.category },
+          })
+          toast({ title: "Ticket Created", description: `New ticket has been created successfully.` })
+        } else {
+          throw new Error("Failed to create ticket")
+        }
       }
-      await simulateApiCall(newTicket)
+
       onSuccess?.()
       router.push("/it/tickets")
     } catch (error) {
+      console.error("[v0] Ticket form error:", error)
       toast({
         title: "Error",
         description: `Failed to ${initialData ? "update" : "create"} ticket.`,
@@ -153,8 +153,6 @@ export default function TicketForm({ initialData = null, onSuccess }: TicketForm
       setLoading(false)
     }
   }
-
-  const itStaffUsers = mockUsers.filter((u) => u.role === "it_technician" || u.role === "admin")
 
   return (
     <Card className="w-full max-w-2xl mx-auto">
@@ -220,11 +218,10 @@ export default function TicketForm({ initialData = null, onSuccess }: TicketForm
                   <SelectValue placeholder="Select priority" />
                 </SelectTrigger>
                 <SelectContent>
-                  {["Low", "Medium", "High", "Critical"].map((priority) => (
-                    <SelectItem key={priority} value={priority}>
-                      {priority}
-                    </SelectItem>
-                  ))}
+                  <SelectItem value="low">Low</SelectItem>
+                  <SelectItem value="medium">Medium</SelectItem>
+                  <SelectItem value="high">High</SelectItem>
+                  <SelectItem value="urgent">Urgent</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -242,43 +239,29 @@ export default function TicketForm({ initialData = null, onSuccess }: TicketForm
                     <SelectValue placeholder="Select status" />
                   </SelectTrigger>
                   <SelectContent>
-                    {["Open", "In Progress", "Resolved", "Closed", "Reopened", "Pending User"].map((status) => (
-                      <SelectItem key={status} value={status}>
-                        {status}
-                      </SelectItem>
-                    ))}
+                    <SelectItem value="open">Open</SelectItem>
+                    <SelectItem value="in_progress">In Progress</SelectItem>
+                    <SelectItem value="resolved">Resolved</SelectItem>
+                    <SelectItem value="closed">Closed</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
               <div className="space-y-2">
-                <Label htmlFor="assignedToId">Assigned To</Label>
-                <Select value={formData.assignedToId || "Unassigned"} onValueChange={handleAssignedToChange}>
-                  <SelectTrigger id="assignedToId">
+                <Label htmlFor="assigned_to">Assigned To</Label>
+                <Select value={formData.assigned_to || "Unassigned"} onValueChange={handleAssignedToChange}>
+                  <SelectTrigger id="assigned_to">
                     <SelectValue placeholder="Select technician (optional)" />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="Unassigned">Unassigned</SelectItem>
                     {itStaffUsers.map((u) => (
                       <SelectItem key={u.id} value={u.id}>
-                        {u.name} ({u.role === "admin" ? "Admin" : "Technician"})
+                        {u.name} ({u.role === "it_admin" ? "Admin" : "Technician"})
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               </div>
-            </div>
-          )}
-
-          {formData.status === "Resolved" && (
-            <div className="space-y-2">
-              <Label htmlFor="resolutionNotes">Resolution Notes</Label>
-              <Textarea
-                id="resolutionNotes"
-                value={formData.resolutionNotes || ""}
-                onChange={handleChange}
-                placeholder="Notes on how the issue was resolved"
-                className="min-h-[100px]"
-              />
             </div>
           )}
 

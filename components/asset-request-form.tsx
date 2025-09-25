@@ -12,37 +12,31 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { toast } from "@/hooks/use-toast"
 import {
-  type AssetRequest,
-  mockAssetRequests,
-  mockUsers,
-  simulateApiCall,
-  mockSystemActivity,
-  type SystemActivity,
-  mockNotifications,
-  type Notification,
-} from "@/lib/data"
+  createAssetRequest,
+  updateAssetRequest,
+  getUsers,
+  logActivity,
+  type DatabaseAssetRequest,
+  type DatabaseUser,
+} from "@/lib/database"
 import { useAuth } from "@/lib/auth"
 import { Loader2 } from "lucide-react"
 
 interface AssetRequestFormProps {
-  initialData?: AssetRequest | null // For editing existing requests (IT view)
+  initialData?: DatabaseAssetRequest | null
   onSuccess?: () => void
 }
 
 export default function AssetRequestForm({ initialData = null, onSuccess }: AssetRequestFormProps) {
   const router = useRouter()
   const { user, isAuthenticated, isEmployee, isLoading: authLoading } = useAuth()
-  const [formData, setFormData] = useState<Partial<AssetRequest>>(
-    initialData || {
-      assetType: "",
-      reason: "",
-      urgency: "Medium",
-      status: "Pending",
-      resolutionNotes: "",
-      assignedToTechnician: "",
-    },
-  )
+  const [formData, setFormData] = useState<Partial<DatabaseAssetRequest>>({
+    asset_type: initialData?.asset_type || "",
+    justification: initialData?.justification || "",
+    status: initialData?.status || "pending",
+  })
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [itTechnicians, setItTechnicians] = useState<DatabaseUser[]>([])
 
   useEffect(() => {
     if (!authLoading && (!isAuthenticated || !isEmployee)) {
@@ -51,10 +45,13 @@ export default function AssetRequestForm({ initialData = null, onSuccess }: Asse
   }, [isAuthenticated, isEmployee, authLoading, router])
 
   useEffect(() => {
-    if (initialData) {
-      setFormData(initialData)
+    const loadItTechnicians = async () => {
+      const users = await getUsers()
+      const itUsers = users.filter((u) => u.role === "it_technician" && u.status === "active")
+      setItTechnicians(itUsers)
     }
-  }, [initialData])
+    loadItTechnicians()
+  }, [])
 
   if (authLoading || !isAuthenticated || !isEmployee) {
     return (
@@ -69,16 +66,8 @@ export default function AssetRequestForm({ initialData = null, onSuccess }: Asse
     setFormData((prev) => ({ ...prev, [id]: value }))
   }
 
-  const handleSelectChange = (id: keyof AssetRequest, value: string) => {
+  const handleSelectChange = (id: keyof DatabaseAssetRequest, value: string) => {
     setFormData((prev) => ({ ...prev, [id]: value }))
-  }
-
-  const handleReviewerChange = (userId: string) => {
-    const reviewer = mockUsers.find((u) => u.id === userId)
-    setFormData((prev) => ({
-      ...prev,
-      assignedToTechnician: userId === "Unassigned" ? undefined : reviewer ? reviewer.name : undefined,
-    }))
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -96,174 +85,125 @@ export default function AssetRequestForm({ initialData = null, onSuccess }: Asse
     }
 
     try {
-      let updatedRequest: AssetRequest
-
       if (initialData) {
-        // Simulate update (IT staff updating request)
-        const index = mockAssetRequests.findIndex((req) => req.id === initialData.id)
-        if (index !== -1) {
-          updatedRequest = {
-            ...mockAssetRequests[index],
-            ...formData,
-            resolvedAt:
-              formData.status === "Approved" || formData.status === "Rejected" || formData.status === "Fulfilled"
-                ? new Date().toISOString()
-                : undefined,
-          } as AssetRequest
-          mockAssetRequests[index] = updatedRequest
-        } else {
-          throw new Error("Asset request not found for update.")
-        }
-        toast({
-          title: "Request Updated",
-          description: `Asset request ${initialData.id} has been updated.`,
+        const success = await updateAssetRequest(initialData.id, {
+          asset_type: formData.asset_type || "",
+          justification: formData.justification || "",
+          status: formData.status || "pending",
+          approved_by: formData.status === "approved" ? user.id : null,
         })
 
-        // Log system activity
-        const activity: SystemActivity = {
-          id: `ACT${String(mockSystemActivity.length + 1).padStart(3, "0")}`,
-          userId: user.id,
-          userName: user.name,
-          action: "Asset Request Update",
-          details: `Updated asset request ${updatedRequest.id} (Status: ${updatedRequest.status}).`,
-          timestamp: new Date().toISOString(),
-          category: "request",
-        }
-        mockSystemActivity.push(activity)
-
-        // Notify requester if status changes
-        if (initialData.status !== updatedRequest.status) {
-          const notification: Notification = {
-            id: `NOTIF${String(mockNotifications.length + 1).padStart(3, "0")}`,
-            userId: updatedRequest.requestedById,
-            message: `Your asset request for '${updatedRequest.assetType}' is now ${updatedRequest.status}.`,
-            type: updatedRequest.status === "Approved" || updatedRequest.status === "Fulfilled" ? "success" : "info",
-            read: false,
-            createdAt: new Date().toISOString(),
-            category: "request",
-            actionUrl: `/employee/requests/${updatedRequest.id}`,
-          }
-          mockNotifications.push(notification)
+        if (success) {
+          await logActivity({
+            user_id: user.id,
+            action: "Asset Request Updated",
+            resource_type: "asset_request",
+            resource_id: initialData.id,
+            details: { status: formData.status, asset_type: formData.asset_type },
+          })
+          toast({
+            title: "Request Updated",
+            description: `Asset request has been updated successfully.`,
+          })
+        } else {
+          throw new Error("Failed to update asset request")
         }
       } else {
-        // Simulate creation (Employee creating request)
-        const newRequest: AssetRequest = {
-          id: `REQ${String(mockAssetRequests.length + 1).padStart(3, "0")}`,
-          assetType: formData.assetType || "Unknown",
-          reason: formData.reason || "",
-          urgency: formData.urgency || "Medium",
-          requestedBy: user.name,
-          requestedById: user.id,
-          requestDate: new Date().toISOString(), // Ensure requestDate is set
-          status: "Pending", // Always pending on creation
-          assignedToTechnician: undefined,
-          resolutionNotes: undefined,
-          resolvedAt: undefined,
-        } as AssetRequest
-        mockAssetRequests.push(newRequest)
-        updatedRequest = newRequest
-        toast({
-          title: "Request Submitted",
-          description: `Your asset request ${newRequest.id} has been submitted.`,
+        const newRequest = await createAssetRequest({
+          requester_id: user.id,
+          asset_type: formData.asset_type || "",
+          justification: formData.justification || "",
+          status: "pending",
+          approved_by: null,
         })
 
-        // Log system activity
-        const activity: SystemActivity = {
-          id: `ACT${String(mockSystemActivity.length + 1).padStart(3, "0")}`,
-          userId: user.id,
-          userName: user.name,
-          action: "Asset Request Creation",
-          details: `Submitted new asset request for '${newRequest.assetType}'.`,
-          timestamp: new Date().toISOString(),
-          category: "request",
-        }
-        mockSystemActivity.push(activity)
-
-        // Notify IT staff about new request
-        mockUsers
-          .filter((u) => u.role === "admin" || u.role === "it_technician")
-          .forEach((itUser) => {
-            const notification: Notification = {
-              id: `NOTIF${String(mockNotifications.length + 1).padStart(3, "0")}`,
-              userId: itUser.id,
-              message: `New asset request for '${newRequest.assetType}' from ${newRequest.requestedBy} requires review.`,
-              type: "warning",
-              read: false,
-              createdAt: new Date().toISOString(),
-              category: "request",
-              actionUrl: `/it/requests/${newRequest.id}`,
-            }
-            mockNotifications.push(notification)
+        if (newRequest) {
+          await logActivity({
+            user_id: user.id,
+            action: "Asset Request Created",
+            resource_type: "asset_request",
+            resource_id: newRequest.id,
+            details: { asset_type: newRequest.asset_type },
           })
+          toast({
+            title: "Request Submitted",
+            description: `Your asset request has been submitted successfully.`,
+          })
+        } else {
+          throw new Error("Failed to create asset request")
+        }
       }
-      await simulateApiCall(updatedRequest)
+
       onSuccess?.()
       router.push("/employee/requests")
     } catch (error: any) {
+      console.error("[v0] Asset request form error:", error)
       toast({
         title: "Error",
-        description: `Failed to ${initialData ? "update" : "submit"} request: ${error.message || "Unknown error"}`,
+        description: `Failed to ${initialData ? "update" : "submit"} request.`,
         variant: "destructive",
       })
-      console.error("Asset request form submission error:", error)
     } finally {
       setIsSubmitting(false)
     }
   }
-
-  const itTechnicians = mockUsers.filter((u) => u.role === "it_technician" && u.status === "active")
 
   return (
     <Card className="w-full max-w-2xl mx-auto shadow-lg">
       <CardHeader>
         <CardTitle>{initialData ? "Review Asset Request" : "Submit New Asset Request"}</CardTitle>
         <CardDescription>
-          {initialData ? `Review and update request ${initialData.id}.` : "Describe the asset you need and why."}
+          {initialData ? `Review and update request.` : "Describe the asset you need and why."}
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <form onSubmit={handleSubmit} className="grid gap-4 md:grid-cols-2">
-          <div className="space-y-2 col-span-full">
-            <Label htmlFor="assetType">Asset Type</Label>
+        <form onSubmit={handleSubmit} className="grid gap-4">
+          <div className="space-y-2">
+            <Label htmlFor="asset_type">Asset Type</Label>
             <Input
-              id="assetType"
-              value={formData.assetType || ""}
+              id="asset_type"
+              value={formData.asset_type || ""}
               onChange={handleChange}
+              placeholder="e.g., Laptop, Monitor, Printer"
               required
-              readOnly={isSubmitting} // IT staff can't change type of existing request
+              readOnly={!!initialData} // IT staff can't change type of existing request
             />
           </div>
+
           <div className="space-y-2">
-            <Label htmlFor="urgency">Urgency</Label>
-            <Select
-              value={formData.urgency || "Medium"}
-              onValueChange={(value) => handleSelectChange("urgency", value as AssetRequest["urgency"])}
-              disabled={isSubmitting} // IT staff can't change urgency of existing request
-            >
-              <SelectTrigger id="urgency">
-                <SelectValue placeholder="Select urgency" />
-              </SelectTrigger>
-              <SelectContent>
-                {["Low", "Medium", "High"].map((urgency) => (
-                  <SelectItem key={urgency} value={urgency}>
-                    {urgency}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-2 col-span-full">
-            <Label htmlFor="reason">Reason for Request</Label>
+            <Label htmlFor="justification">Justification</Label>
             <Textarea
-              id="reason"
-              value={formData.reason || ""}
+              id="justification"
+              value={formData.justification || ""}
               onChange={handleChange}
+              placeholder="Explain why you need this asset and how it will be used"
               className="min-h-[100px]"
               required
-              readOnly={isSubmitting} // IT staff can't change reason of existing request
+              readOnly={!!initialData} // IT staff can't change justification of existing request
             />
           </div>
-          <div className="col-span-full flex justify-end gap-2">
+
+          {initialData && (
+            <div className="space-y-2">
+              <Label htmlFor="status">Status</Label>
+              <Select
+                value={formData.status || "pending"}
+                onValueChange={(value) => handleSelectChange("status", value)}
+              >
+                <SelectTrigger id="status">
+                  <SelectValue placeholder="Select status" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="pending">Pending</SelectItem>
+                  <SelectItem value="approved">Approved</SelectItem>
+                  <SelectItem value="rejected">Rejected</SelectItem>
+                  <SelectItem value="fulfilled">Fulfilled</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => router.back()}>
               Cancel
             </Button>

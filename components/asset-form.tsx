@@ -11,41 +11,35 @@ import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { toast } from "@/hooks/use-toast"
-import {
-  type Asset,
-  type AssetCondition,
-  type AssetStatus,
-  mockAssets,
-  mockUsers,
-  simulateApiCall,
-  mockSystemActivity,
-} from "@/lib/data"
+import { createAsset, updateAsset, getUsers, logActivity, type DatabaseAsset, type DatabaseUser } from "@/lib/database"
 import { useAuth } from "@/lib/auth"
 import { Loader2 } from "lucide-react"
 
 interface AssetFormProps {
-  initialData?: Asset | null
+  initialData?: DatabaseAsset | null
   onSuccess?: () => void
 }
 
 export default function AssetForm({ initialData = null, onSuccess }: AssetFormProps) {
   const { user, isAuthenticated, isITStaff, isLoading: authLoading } = useAuth()
   const router = useRouter()
-  const [formData, setFormData] = useState<Partial<Asset>>(
-    initialData || {
-      type: "",
-      serialNumber: "",
-      condition: "New",
-      location: "",
-      description: "",
-      status: "Available",
-      purchaseDate: "",
-      cost: undefined,
-      warrantyEndDate: "",
-      assignedToId: "", // Updated default value to be a non-empty string
-    },
-  )
+  const [formData, setFormData] = useState<Partial<DatabaseAsset>>({
+    name: initialData?.name || "",
+    type: initialData?.type || "",
+    model: initialData?.model || "",
+    serial_number: initialData?.serial_number || "",
+    condition: initialData?.condition || "excellent",
+    location: initialData?.location || "",
+    notes: initialData?.notes || "",
+    status: initialData?.status || "available",
+    purchase_date: initialData?.purchase_date ? new Date(initialData.purchase_date).toISOString().split("T")[0] : "",
+    warranty_expiry: initialData?.warranty_expiry
+      ? new Date(initialData.warranty_expiry).toISOString().split("T")[0]
+      : "",
+    assigned_to: initialData?.assigned_to || null,
+  })
   const [loading, setLoading] = useState(false)
+  const [availableUsers, setAvailableUsers] = useState<DatabaseUser[]>([])
 
   useEffect(() => {
     if (!authLoading && (!isAuthenticated || !isITStaff)) {
@@ -54,17 +48,13 @@ export default function AssetForm({ initialData = null, onSuccess }: AssetFormPr
   }, [isAuthenticated, isITStaff, authLoading, router])
 
   useEffect(() => {
-    if (initialData) {
-      setFormData({
-        ...initialData,
-        purchaseDate: initialData.purchaseDate ? new Date(initialData.purchaseDate).toISOString().split("T")[0] : "",
-        warrantyEndDate: initialData.warrantyEndDate
-          ? new Date(initialData.warrantyEndDate).toISOString().split("T")[0]
-          : "",
-        assignedToId: initialData.assignedToId || "", // Updated to be a non-empty string
-      })
+    const loadUsers = async () => {
+      const users = await getUsers()
+      const activeEmployees = users.filter((u) => u.status === "active" && u.role === "employee")
+      setAvailableUsers(activeEmployees)
     }
-  }, [initialData])
+    loadUsers()
+  }, [])
 
   if (authLoading || !isAuthenticated || !isITStaff) {
     return (
@@ -79,7 +69,7 @@ export default function AssetForm({ initialData = null, onSuccess }: AssetFormPr
     setFormData((prev) => ({ ...prev, [id]: value }))
   }
 
-  const handleSelectChange = (id: keyof Asset, value: string) => {
+  const handleSelectChange = (id: keyof DatabaseAsset, value: string) => {
     setFormData((prev) => ({ ...prev, [id]: value }))
   }
 
@@ -93,60 +83,67 @@ export default function AssetForm({ initialData = null, onSuccess }: AssetFormPr
       return
     }
 
-    const newAsset: Asset = {
-      id: initialData?.id || `ASSET${String(mockAssets.length + 1).padStart(3, "0")}`,
-      type: formData.type || "",
-      serialNumber: formData.serialNumber || "",
-      condition: (formData.condition || "New") as AssetCondition,
-      location: formData.location || "",
-      description: formData.description || "",
-      status: (formData.status || "Available") as AssetStatus,
-      purchaseDate: formData.purchaseDate || "",
-      cost: formData.cost ? Number.parseFloat(formData.cost as any) : undefined,
-      warrantyEndDate: formData.warrantyEndDate || "",
-      assignedTo: formData.assignedTo || undefined,
-      assignedToId: formData.assignedToId || "", // Updated to be a non-empty string
-      assignedDate: formData.assignedDate || undefined,
-      createdBy: initialData?.createdBy || user.name,
-      createdAt: initialData?.createdAt || new Date().toISOString(),
-      lastUpdated: new Date().toISOString(),
-    }
-
     try {
       if (initialData) {
-        // Update existing asset
-        const index = mockAssets.findIndex((a) => a.id === initialData.id)
-        if (index !== -1) {
-          mockAssets[index] = newAsset
+        const success = await updateAsset(initialData.id, {
+          name: formData.name || "",
+          type: formData.type || "",
+          model: formData.model || null,
+          serial_number: formData.serial_number || null,
+          condition: (formData.condition as "excellent" | "good" | "fair" | "poor") || "excellent",
+          location: formData.location || null,
+          notes: formData.notes || null,
+          status: (formData.status as "available" | "assigned" | "maintenance" | "retired") || "available",
+          purchase_date: formData.purchase_date || null,
+          warranty_expiry: formData.warranty_expiry || null,
+          assigned_to: formData.assigned_to || null,
+        })
+
+        if (success) {
+          await logActivity({
+            user_id: user.id,
+            action: "Asset Updated",
+            resource_type: "asset",
+            resource_id: initialData.id,
+            details: { name: formData.name, type: formData.type },
+          })
+          toast({ title: "Asset Updated", description: `Asset has been updated successfully.` })
+        } else {
+          throw new Error("Failed to update asset")
         }
-        mockSystemActivity.push({
-          id: `ACT${String(mockSystemActivity.length + 1).padStart(3, "0")}`,
-          userId: user.id,
-          userName: user.name,
-          action: "Asset Update",
-          details: `Updated asset ${newAsset.id} (${newAsset.type} - ${newAsset.serialNumber}).`,
-          timestamp: new Date().toISOString(),
-          category: "asset",
-        })
-        toast({ title: "Asset Updated", description: `Asset ${newAsset.id} has been updated.` })
       } else {
-        // Add new asset
-        mockAssets.push(newAsset)
-        mockSystemActivity.push({
-          id: `ACT${String(mockSystemActivity.length + 1).padStart(3, "0")}`,
-          userId: user.id,
-          userName: user.name,
-          action: "Asset Creation",
-          details: `Created new asset ${newAsset.id} (${newAsset.type} - ${newAsset.serialNumber}).`,
-          timestamp: new Date().toISOString(),
-          category: "asset",
+        const newAsset = await createAsset({
+          name: formData.name || "",
+          type: formData.type || "",
+          model: formData.model || null,
+          serial_number: formData.serial_number || null,
+          condition: (formData.condition as "excellent" | "good" | "fair" | "poor") || "excellent",
+          location: formData.location || null,
+          notes: formData.notes || null,
+          status: (formData.status as "available" | "assigned" | "maintenance" | "retired") || "available",
+          purchase_date: formData.purchase_date || null,
+          warranty_expiry: formData.warranty_expiry || null,
+          assigned_to: formData.assigned_to || null,
         })
-        toast({ title: "Asset Created", description: `New asset ${newAsset.id} has been added.` })
+
+        if (newAsset) {
+          await logActivity({
+            user_id: user.id,
+            action: "Asset Created",
+            resource_type: "asset",
+            resource_id: newAsset.id,
+            details: { name: newAsset.name, type: newAsset.type },
+          })
+          toast({ title: "Asset Created", description: `New asset has been created successfully.` })
+        } else {
+          throw new Error("Failed to create asset")
+        }
       }
-      await simulateApiCall(newAsset)
+
       onSuccess?.()
       router.push("/it/assets")
     } catch (error) {
+      console.error("[v0] Asset form error:", error)
       toast({
         title: "Error",
         description: `Failed to ${initialData ? "update" : "create"} asset.`,
@@ -156,8 +153,6 @@ export default function AssetForm({ initialData = null, onSuccess }: AssetFormPr
       setLoading(false)
     }
   }
-
-  const availableUsers = mockUsers.filter((u) => u.status === "active" && u.role === "employee")
 
   return (
     <Card className="w-full max-w-2xl mx-auto">
@@ -171,6 +166,16 @@ export default function AssetForm({ initialData = null, onSuccess }: AssetFormPr
         <form onSubmit={handleSubmit} className="grid gap-6">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="space-y-1">
+              <Label htmlFor="name">Asset Name</Label>
+              <Input
+                id="name"
+                value={formData.name}
+                onChange={handleChange}
+                placeholder="e.g., Dell Laptop XPS 13"
+                required
+              />
+            </div>
+            <div className="space-y-1">
               <Label htmlFor="type">Asset Type</Label>
               <Input
                 id="type"
@@ -180,9 +185,21 @@ export default function AssetForm({ initialData = null, onSuccess }: AssetFormPr
                 required
               />
             </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="space-y-1">
-              <Label htmlFor="serialNumber">Serial Number</Label>
-              <Input id="serialNumber" value={formData.serialNumber} onChange={handleChange} required />
+              <Label htmlFor="model">Model</Label>
+              <Input id="model" value={formData.model || ""} onChange={handleChange} placeholder="e.g., XPS 13 9310" />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="serial_number">Serial Number</Label>
+              <Input
+                id="serial_number"
+                value={formData.serial_number || ""}
+                onChange={handleChange}
+                placeholder="e.g., ABC123456789"
+              />
             </div>
           </div>
 
@@ -191,36 +208,31 @@ export default function AssetForm({ initialData = null, onSuccess }: AssetFormPr
               <Label htmlFor="condition">Condition</Label>
               <Select
                 value={formData.condition}
-                onValueChange={(value: AssetCondition) => handleSelectChange("condition", value)}
+                onValueChange={(value) => handleSelectChange("condition", value)}
                 required
               >
                 <SelectTrigger id="condition">
                   <SelectValue placeholder="Select condition" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="New">New</SelectItem>
-                  <SelectItem value="Good">Good</SelectItem>
-                  <SelectItem value="Fair">Fair</SelectItem>
-                  <SelectItem value="Poor">Poor</SelectItem>
-                  <SelectItem value="Damaged">Damaged</SelectItem>
+                  <SelectItem value="excellent">Excellent</SelectItem>
+                  <SelectItem value="good">Good</SelectItem>
+                  <SelectItem value="fair">Fair</SelectItem>
+                  <SelectItem value="poor">Poor</SelectItem>
                 </SelectContent>
               </Select>
             </div>
             <div className="space-y-1">
               <Label htmlFor="status">Status</Label>
-              <Select
-                value={formData.status}
-                onValueChange={(value: AssetStatus) => handleSelectChange("status", value)}
-                required
-              >
+              <Select value={formData.status} onValueChange={(value) => handleSelectChange("status", value)} required>
                 <SelectTrigger id="status">
                   <SelectValue placeholder="Select status" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="In Use">In Use</SelectItem>
-                  <SelectItem value="Available">Available</SelectItem>
-                  <SelectItem value="Under Maintenance">Under Maintenance</SelectItem>
-                  <SelectItem value="Retired">Retired</SelectItem>
+                  <SelectItem value="available">Available</SelectItem>
+                  <SelectItem value="assigned">Assigned</SelectItem>
+                  <SelectItem value="maintenance">Under Maintenance</SelectItem>
+                  <SelectItem value="retired">Retired</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -230,74 +242,58 @@ export default function AssetForm({ initialData = null, onSuccess }: AssetFormPr
             <Label htmlFor="location">Location</Label>
             <Input
               id="location"
-              value={formData.location}
+              value={formData.location || ""}
               onChange={handleChange}
               placeholder="e.g., Office A, Server Room"
-              required
             />
           </div>
 
           <div className="space-y-1">
-            <Label htmlFor="description">Description</Label>
+            <Label htmlFor="notes">Notes</Label>
             <Textarea
-              id="description"
-              value={formData.description}
+              id="notes"
+              value={formData.notes || ""}
               onChange={handleChange}
-              placeholder="Detailed description of the asset"
+              placeholder="Additional notes about the asset"
               className="min-h-[80px]"
             />
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="space-y-1">
-              <Label htmlFor="purchaseDate">Purchase Date</Label>
-              <Input id="purchaseDate" type="date" value={formData.purchaseDate} onChange={handleChange} />
+              <Label htmlFor="purchase_date">Purchase Date</Label>
+              <Input id="purchase_date" type="date" value={formData.purchase_date || ""} onChange={handleChange} />
             </div>
             <div className="space-y-1">
-              <Label htmlFor="cost">Cost ($)</Label>
-              <Input
-                id="cost"
-                type="number"
-                value={formData.cost}
-                onChange={handleChange}
-                placeholder="e.g., 1200.00"
-                step="0.01"
-              />
+              <Label htmlFor="warranty_expiry">Warranty End Date</Label>
+              <Input id="warranty_expiry" type="date" value={formData.warranty_expiry || ""} onChange={handleChange} />
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-1">
-              <Label htmlFor="warrantyEndDate">Warranty End Date</Label>
-              <Input id="warrantyEndDate" type="date" value={formData.warrantyEndDate} onChange={handleChange} />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="assignedToId">Assigned To (Employee)</Label>
-              <Select
-                value={formData.assignedToId || "Unassigned"} // Updated to be a non-empty string
-                onValueChange={(value) => {
-                  const assignedUser = mockUsers.find((u) => u.id === value)
-                  setFormData((prev) => ({
-                    ...prev,
-                    assignedToId: assignedUser?.id,
-                    assignedTo: assignedUser?.name,
-                    assignedDate: assignedUser ? new Date().toISOString() : undefined,
-                  }))
-                }}
-              >
-                <SelectTrigger id="assignedToId">
-                  <SelectValue placeholder="Select employee (optional)" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="Unassigned">Unassigned</SelectItem>
-                  {availableUsers.map((user) => (
-                    <SelectItem key={user.id} value={user.id}>
-                      {user.name} ({user.department})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+          <div className="space-y-1">
+            <Label htmlFor="assigned_to">Assigned To (Employee)</Label>
+            <Select
+              value={formData.assigned_to || "Unassigned"}
+              onValueChange={(value) => {
+                setFormData((prev) => ({
+                  ...prev,
+                  assigned_to: value === "Unassigned" ? null : value,
+                  status: value === "Unassigned" ? "available" : "assigned",
+                }))
+              }}
+            >
+              <SelectTrigger id="assigned_to">
+                <SelectValue placeholder="Select employee (optional)" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="Unassigned">Unassigned</SelectItem>
+                {availableUsers.map((user) => (
+                  <SelectItem key={user.id} value={user.id}>
+                    {user.name} ({user.department})
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
 
           <Button type="submit" className="w-full" disabled={loading}>
