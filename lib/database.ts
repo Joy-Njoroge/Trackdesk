@@ -1,5 +1,4 @@
 import { createClient } from "@/lib/supabase/client"
-import { createClient as createServerClient } from "@/lib/supabase/server"
 
 export interface DatabaseUser {
   id: string
@@ -76,8 +75,8 @@ export interface DatabaseActivityLog {
 }
 
 // User operations
-export const getUsers = async (isServer = false): Promise<DatabaseUser[]> => {
-  const supabase = isServer ? createServerClient() : createClient()
+export const getUsers = async (): Promise<DatabaseUser[]> => {
+  const supabase = createClient()
 
   const { data, error } = await supabase.from("users").select("*").order("created_at", { ascending: false })
 
@@ -89,8 +88,8 @@ export const getUsers = async (isServer = false): Promise<DatabaseUser[]> => {
   return data || []
 }
 
-export const getUserById = async (id: string, isServer = false): Promise<DatabaseUser | null> => {
-  const supabase = isServer ? createServerClient() : createClient()
+export const getUserById = async (id: string): Promise<DatabaseUser | null> => {
+  const supabase = createClient()
 
   const { data, error } = await supabase.from("users").select("*").eq("id", id).single()
 
@@ -102,8 +101,8 @@ export const getUserById = async (id: string, isServer = false): Promise<Databas
   return data
 }
 
-export const updateUser = async (id: string, updates: Partial<DatabaseUser>, isServer = false): Promise<boolean> => {
-  const supabase = isServer ? createServerClient() : createClient()
+export const updateUser = async (id: string, updates: Partial<DatabaseUser>): Promise<boolean> => {
+  const supabase = createClient()
 
   const { error } = await supabase
     .from("users")
@@ -119,8 +118,8 @@ export const updateUser = async (id: string, updates: Partial<DatabaseUser>, isS
 }
 
 // Asset operations
-export const getAssets = async (isServer = false): Promise<DatabaseAsset[]> => {
-  const supabase = isServer ? createServerClient() : createClient()
+export const getAssets = async (): Promise<DatabaseAsset[]> => {
+  const supabase = createClient()
 
   const { data, error } = await supabase
     .from("assets")
@@ -138,8 +137,8 @@ export const getAssets = async (isServer = false): Promise<DatabaseAsset[]> => {
   return data || []
 }
 
-export const getAssetById = async (id: string, isServer = false): Promise<DatabaseAsset | null> => {
-  const supabase = isServer ? createServerClient() : createClient()
+export const getAssetById = async (id: string): Promise<DatabaseAsset | null> => {
+  const supabase = createClient()
 
   const { data, error } = await supabase
     .from("assets")
@@ -160,9 +159,8 @@ export const getAssetById = async (id: string, isServer = false): Promise<Databa
 
 export const createAsset = async (
   asset: Omit<DatabaseAsset, "id" | "created_at" | "updated_at">,
-  isServer = false,
 ): Promise<DatabaseAsset | null> => {
-  const supabase = isServer ? createServerClient() : createClient()
+  const supabase = createClient()
 
   const { data, error } = await supabase.from("assets").insert(asset).select().single()
 
@@ -174,8 +172,8 @@ export const createAsset = async (
   return data
 }
 
-export const updateAsset = async (id: string, updates: Partial<DatabaseAsset>, isServer = false): Promise<boolean> => {
-  const supabase = isServer ? createServerClient() : createClient()
+export const updateAsset = async (id: string, updates: Partial<DatabaseAsset>): Promise<boolean> => {
+  const supabase = createClient()
 
   const { error } = await supabase
     .from("assets")
@@ -190,8 +188,8 @@ export const updateAsset = async (id: string, updates: Partial<DatabaseAsset>, i
   return true
 }
 
-export const getAssetsAssignedToUser = async (userId: string, isServer = false): Promise<DatabaseAsset[]> => {
-  const supabase = isServer ? createServerClient() : createClient()
+export const getAssetsAssignedToUser = async (userId: string): Promise<DatabaseAsset[]> => {
+  const supabase = createClient()
 
   const { data, error } = await supabase
     .from("assets")
@@ -211,8 +209,8 @@ export const getAssetsAssignedToUser = async (userId: string, isServer = false):
 }
 
 // Ticket operations
-export const getTickets = async (isServer = false): Promise<DatabaseTicket[]> => {
-  const supabase = isServer ? createServerClient() : createClient()
+export const getTickets = async (): Promise<DatabaseTicket[]> => {
+  const supabase = createClient()
 
   const { data, error } = await supabase
     .from("tickets")
@@ -232,8 +230,8 @@ export const getTickets = async (isServer = false): Promise<DatabaseTicket[]> =>
   return data || []
 }
 
-export const getTicketById = async (id: string, isServer = false): Promise<DatabaseTicket | null> => {
-  const supabase = isServer ? createServerClient() : createClient()
+export const getTicketById = async (id: string): Promise<DatabaseTicket | null> => {
+  const supabase = createClient()
 
   const { data, error } = await supabase
     .from("tickets")
@@ -256,9 +254,8 @@ export const getTicketById = async (id: string, isServer = false): Promise<Datab
 
 export const createTicket = async (
   ticket: Omit<DatabaseTicket, "id" | "created_at" | "updated_at" | "resolved_at">,
-  isServer = false,
 ): Promise<DatabaseTicket | null> => {
-  const supabase = isServer ? createServerClient() : createClient()
+  const supabase = createClient()
 
   const { data, error } = await supabase
     .from("tickets")
@@ -279,12 +276,8 @@ export const createTicket = async (
   return data
 }
 
-export const updateTicket = async (
-  id: string,
-  updates: Partial<DatabaseTicket>,
-  isServer = false,
-): Promise<boolean> => {
-  const supabase = isServer ? createServerClient() : createClient()
+export const updateTicket = async (id: string, updates: Partial<DatabaseTicket>): Promise<boolean> => {
+  const supabase = createClient()
 
   const { error } = await supabase
     .from("tickets")
@@ -299,8 +292,8 @@ export const updateTicket = async (
   return true
 }
 
-export const getTicketsReportedByUser = async (userId: string, isServer = false): Promise<DatabaseTicket[]> => {
-  const supabase = isServer ? createServerClient() : createClient()
+export const getTicketsReportedByUser = async (userId: string): Promise<DatabaseTicket[]> => {
+  const supabase = createClient()
 
   const { data, error } = await supabase
     .from("tickets")
@@ -321,8 +314,8 @@ export const getTicketsReportedByUser = async (userId: string, isServer = false)
   return data || []
 }
 
-export const getTicketsAssignedToUser = async (userId: string, isServer = false): Promise<DatabaseTicket[]> => {
-  const supabase = isServer ? createServerClient() : createClient()
+export const getTicketsAssignedToUser = async (userId: string): Promise<DatabaseTicket[]> => {
+  const supabase = createClient()
 
   const { data, error } = await supabase
     .from("tickets")
@@ -344,8 +337,8 @@ export const getTicketsAssignedToUser = async (userId: string, isServer = false)
 }
 
 // Asset request operations
-export const getAssetRequests = async (isServer = false): Promise<DatabaseAssetRequest[]> => {
-  const supabase = isServer ? createServerClient() : createClient()
+export const getAssetRequests = async (): Promise<DatabaseAssetRequest[]> => {
+  const supabase = createClient()
 
   const { data, error } = await supabase
     .from("asset_requests")
@@ -364,8 +357,8 @@ export const getAssetRequests = async (isServer = false): Promise<DatabaseAssetR
   return data || []
 }
 
-export const getAssetRequestById = async (id: string, isServer = false): Promise<DatabaseAssetRequest | null> => {
-  const supabase = isServer ? createServerClient() : createClient()
+export const getAssetRequestById = async (id: string): Promise<DatabaseAssetRequest | null> => {
+  const supabase = createClient()
 
   const { data, error } = await supabase
     .from("asset_requests")
@@ -387,9 +380,8 @@ export const getAssetRequestById = async (id: string, isServer = false): Promise
 
 export const createAssetRequest = async (
   request: Omit<DatabaseAssetRequest, "id" | "created_at" | "updated_at">,
-  isServer = false,
 ): Promise<DatabaseAssetRequest | null> => {
-  const supabase = isServer ? createServerClient() : createClient()
+  const supabase = createClient()
 
   const { data, error } = await supabase
     .from("asset_requests")
@@ -409,12 +401,8 @@ export const createAssetRequest = async (
   return data
 }
 
-export const updateAssetRequest = async (
-  id: string,
-  updates: Partial<DatabaseAssetRequest>,
-  isServer = false,
-): Promise<boolean> => {
-  const supabase = isServer ? createServerClient() : createClient()
+export const updateAssetRequest = async (id: string, updates: Partial<DatabaseAssetRequest>): Promise<boolean> => {
+  const supabase = createClient()
 
   const { error } = await supabase
     .from("asset_requests")
@@ -429,8 +417,8 @@ export const updateAssetRequest = async (
   return true
 }
 
-export const getAssetRequestsByUserId = async (userId: string, isServer = false): Promise<DatabaseAssetRequest[]> => {
-  const supabase = isServer ? createServerClient() : createClient()
+export const getAssetRequestsByUserId = async (userId: string): Promise<DatabaseAssetRequest[]> => {
+  const supabase = createClient()
 
   const { data, error } = await supabase
     .from("asset_requests")
@@ -451,8 +439,8 @@ export const getAssetRequestsByUserId = async (userId: string, isServer = false)
 }
 
 // Activity log operations
-export const getActivityLogs = async (limit = 50, isServer = false): Promise<DatabaseActivityLog[]> => {
-  const supabase = isServer ? createServerClient() : createClient()
+export const getActivityLogs = async (limit = 50): Promise<DatabaseActivityLog[]> => {
+  const supabase = createClient()
 
   const { data, error } = await supabase
     .from("activity_logs")
@@ -471,17 +459,14 @@ export const getActivityLogs = async (limit = 50, isServer = false): Promise<Dat
   return data || []
 }
 
-export const logActivity = async (
-  activity: {
-    user_id?: string
-    action: string
-    resource_type: string
-    resource_id?: string
-    details?: any
-  },
-  isServer = false,
-): Promise<boolean> => {
-  const supabase = isServer ? createServerClient() : createClient()
+export const logActivity = async (activity: {
+  user_id?: string
+  action: string
+  resource_type: string
+  resource_id?: string
+  details?: any
+}): Promise<boolean> => {
+  const supabase = createClient()
 
   const { error } = await supabase.from("activity_logs").insert(activity)
 
@@ -494,8 +479,8 @@ export const logActivity = async (
 }
 
 // Dashboard statistics
-export const getDashboardStats = async (isServer = false) => {
-  const supabase = isServer ? createServerClient() : createClient()
+export const getDashboardStats = async () => {
+  const supabase = createClient()
 
   try {
     const [
