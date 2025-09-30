@@ -1,18 +1,17 @@
 import { createClient } from "@/lib/supabase/client"
-import { createClient as createServerClient } from "@/lib/supabase/server"
 import { performanceMonitor, queryCache, ErrorHandler, ConnectionMonitor } from "@/lib/performance"
 import type { DatabaseUser, DatabaseAsset, DatabaseTicket } from "@/lib/database"
 
 // Enhanced database operations with performance monitoring and caching
 export class OptimizedDatabase {
-  private static getClient(isServer = false) {
+  private static getClient() {
     ConnectionMonitor.incrementConnection()
-    return isServer ? createServerClient() : createClient()
+    return createClient()
   }
 
   // Cached user operations
-  static async getUsers(isServer = false, useCache = true): Promise<DatabaseUser[]> {
-    const cacheKey = `users:all:${isServer ? "server" : "client"}`
+  static async getUsers(useCache = true): Promise<DatabaseUser[]> {
+    const cacheKey = `users:all:client`
 
     if (useCache) {
       const cached = queryCache.get(cacheKey)
@@ -22,7 +21,7 @@ export class OptimizedDatabase {
     const endTimer = performanceMonitor.startTimer("getUsers")
 
     try {
-      const supabase = this.getClient(isServer)
+      const supabase = this.getClient()
       const { data, error } = await supabase.from("users").select("*").order("created_at", { ascending: false })
 
       if (error) throw error
@@ -42,8 +41,8 @@ export class OptimizedDatabase {
     }
   }
 
-  static async getUserById(id: string, isServer = false, useCache = true): Promise<DatabaseUser | null> {
-    const cacheKey = `user:${id}:${isServer ? "server" : "client"}`
+  static async getUserById(id: string, useCache = true): Promise<DatabaseUser | null> {
+    const cacheKey = `user:${id}:client`
 
     if (useCache) {
       const cached = queryCache.get(cacheKey)
@@ -53,7 +52,7 @@ export class OptimizedDatabase {
     const endTimer = performanceMonitor.startTimer("getUserById")
 
     try {
-      const supabase = this.getClient(isServer)
+      const supabase = this.getClient()
       const { data, error } = await supabase.from("users").select("*").eq("id", id).single()
 
       if (error) throw error
@@ -77,9 +76,8 @@ export class OptimizedDatabase {
     page = 1,
     limit = 20,
     filters: { status?: string; priority?: string; assignedTo?: string } = {},
-    isServer = false,
   ): Promise<{ data: DatabaseTicket[]; count: number; hasMore: boolean }> {
-    const cacheKey = `tickets:page:${page}:${limit}:${JSON.stringify(filters)}:${isServer ? "server" : "client"}`
+    const cacheKey = `tickets:page:${page}:${limit}:${JSON.stringify(filters)}:client`
 
     const cached = queryCache.get(cacheKey)
     if (cached) return cached
@@ -87,7 +85,7 @@ export class OptimizedDatabase {
     const endTimer = performanceMonitor.startTimer("getTicketsPaginated")
 
     try {
-      const supabase = this.getClient(isServer)
+      const supabase = this.getClient()
       let query = supabase.from("tickets").select(
         `
           *,
@@ -129,12 +127,11 @@ export class OptimizedDatabase {
   // Batch operations for better performance
   static async createMultipleAssets(
     assets: Omit<DatabaseAsset, "id" | "created_at" | "updated_at">[],
-    isServer = false,
   ): Promise<DatabaseAsset[]> {
     const endTimer = performanceMonitor.startTimer("createMultipleAssets")
 
     try {
-      const supabase = this.getClient(isServer)
+      const supabase = this.getClient()
       const { data, error } = await supabase.from("assets").insert(assets).select()
 
       if (error) throw error
@@ -153,7 +150,7 @@ export class OptimizedDatabase {
   }
 
   // Optimized dashboard stats with caching
-  static async getDashboardStatsOptimized(isServer = false): Promise<{
+  static async getDashboardStatsOptimized(): Promise<{
     totalUsers: number
     totalAssets: number
     totalTickets: number
@@ -161,7 +158,7 @@ export class OptimizedDatabase {
     pendingRequests: number
     performanceMetrics: any
   }> {
-    const cacheKey = `dashboard:stats:${isServer ? "server" : "client"}`
+    const cacheKey = `dashboard:stats:client`
 
     const cached = queryCache.get(cacheKey)
     if (cached) return cached
@@ -169,7 +166,7 @@ export class OptimizedDatabase {
     const endTimer = performanceMonitor.startTimer("getDashboardStatsOptimized")
 
     try {
-      const supabase = this.getClient(isServer)
+      const supabase = this.getClient()
 
       // Use Promise.allSettled for better error handling
       const results = await Promise.allSettled([
@@ -208,7 +205,7 @@ export class OptimizedDatabase {
   }
 
   // Health check endpoint
-  static async healthCheck(isServer = false): Promise<{
+  static async healthCheck(): Promise<{
     status: "healthy" | "degraded" | "unhealthy"
     database: boolean
     cache: any
@@ -218,7 +215,7 @@ export class OptimizedDatabase {
     const endTimer = performanceMonitor.startTimer("healthCheck")
 
     try {
-      const supabase = this.getClient(isServer)
+      const supabase = this.getClient()
 
       // Test database connection
       const { error } = await supabase.from("users").select("id").limit(1).single()
