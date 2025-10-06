@@ -18,7 +18,7 @@ export function LoginForm() {
   const [password, setPassword] = useState("")
   const [rememberMe, setRememberMe] = useState(false)
   const [loading, setLoading] = useState(false)
-  const { login } = useAuth()
+  const { login, user } = useAuth()
   const router = useRouter()
 
   useEffect(() => {
@@ -49,7 +49,7 @@ export function LoginForm() {
         title: "Login Successful",
         description: "You have been successfully logged in.",
       })
-      router.push("/it")
+      router.push("/")
     } else {
       toast({
         title: "Login Failed",
