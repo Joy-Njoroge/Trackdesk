@@ -18,7 +18,8 @@ export function LoginForm() {
   const [password, setPassword] = useState("")
   const [rememberMe, setRememberMe] = useState(false)
   const [loading, setLoading] = useState(false)
-  const { login, user, isITAdmin, isITTechnician, isEmployee } = useAuth()
+  const [redirecting, setRedirecting] = useState(false)
+  const { login, user, isITAdmin, isITTechnician, isEmployee, isLoading: authLoading } = useAuth()
   const router = useRouter()
 
   useEffect(() => {
@@ -30,14 +31,20 @@ export function LoginForm() {
   }, [])
 
   useEffect(() => {
-    if (user && !loading) {
+    if (redirecting && user && !authLoading) {
+      console.log("[v0] Redirecting user based on role:", user.role)
       if (isITAdmin || isITTechnician) {
-        router.replace("/it")
+        console.log("[v0] Redirecting to IT dashboard")
+        router.push("/it")
       } else if (isEmployee) {
-        router.replace("/employee")
+        console.log("[v0] Redirecting to employee dashboard")
+        router.push("/employee")
       }
+      // Reset states after redirect
+      setLoading(false)
+      setRedirecting(false)
     }
-  }, [user, isITAdmin, isITTechnician, isEmployee, loading, router])
+  }, [redirecting, user, isITAdmin, isITTechnician, isEmployee, authLoading, router])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -45,9 +52,12 @@ export function LoginForm() {
 
     const trimmedEmail = email.trim()
     const trimmedPassword = password.trim()
+
+    console.log("[v0] Attempting login for:", trimmedEmail)
     const { success, message } = await login(trimmedEmail, trimmedPassword)
 
     if (success) {
+      console.log("[v0] Login successful, waiting for user profile...")
       if (rememberMe) {
         localStorage.setItem("trackdesk_remembered_email", trimmedEmail)
       } else {
@@ -58,7 +68,10 @@ export function LoginForm() {
         title: "Login Successful",
         description: "Redirecting to your dashboard...",
       })
+
+      setRedirecting(true)
     } else {
+      console.log("[v0] Login failed:", message)
       setLoading(false)
       toast({
         title: "Login Failed",
@@ -107,8 +120,8 @@ export function LoginForm() {
               Remember me
             </Label>
           </div>
-          <Button type="submit" className="w-full" disabled={loading}>
-            {loading ? "Logging in..." : "Login"}
+          <Button type="submit" className="w-full" disabled={loading || redirecting}>
+            {loading || redirecting ? "Logging in..." : "Login"}
           </Button>
         </form>
       </CardContent>
