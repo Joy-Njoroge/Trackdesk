@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server"
 import { getActivityLogs } from "@/lib/database"
 
+export const dynamic = "force-dynamic"
+
 export async function GET() {
   try {
     const activity = await getActivityLogs(5) // fetch last 5 logs
