@@ -14,11 +14,10 @@ export default function HomePage() {
   const router = useRouter()
 
   useEffect(() => {
-    if (!isLoading && !isAuthenticated) {
-      router.replace("/login")
-    } else if (!isLoading && isAuthenticated) {
-      // Redirect authenticated users to their respective dashboards
-      if (isITAdmin || isITTechnician) {
+    if (!isLoading) {
+      if (!isAuthenticated) {
+        router.replace("/login")
+      } else if (isITAdmin || isITTechnician) {
         router.replace("/it")
       } else if (isEmployee) {
         router.replace("/employee")
@@ -26,7 +25,7 @@ export default function HomePage() {
     }
   }, [isAuthenticated, isLoading, isITAdmin, isITTechnician, isEmployee, router])
 
-  if (isLoading || !isAuthenticated) {
+  if (isLoading) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-blue-50 to-purple-50">
         <Loader2 className="h-12 w-12 animate-spin text-blue-500" />

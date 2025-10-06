@@ -18,7 +18,7 @@ export function LoginForm() {
   const [password, setPassword] = useState("")
   const [rememberMe, setRememberMe] = useState(false)
   const [loading, setLoading] = useState(false)
-  const { login, user } = useAuth()
+  const { login, user, isITAdmin, isITTechnician, isEmployee } = useAuth()
   const router = useRouter()
 
   useEffect(() => {
@@ -29,6 +29,16 @@ export function LoginForm() {
     }
   }, [])
 
+  useEffect(() => {
+    if (user && !loading) {
+      if (isITAdmin || isITTechnician) {
+        router.replace("/it")
+      } else if (isEmployee) {
+        router.replace("/employee")
+      }
+    }
+  }, [user, isITAdmin, isITTechnician, isEmployee, loading, router])
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setLoading(true)
@@ -36,7 +46,6 @@ export function LoginForm() {
     const trimmedEmail = email.trim()
     const trimmedPassword = password.trim()
     const { success, message } = await login(trimmedEmail, trimmedPassword)
-    setLoading(false)
 
     if (success) {
       if (rememberMe) {
@@ -47,10 +56,10 @@ export function LoginForm() {
 
       toast({
         title: "Login Successful",
-        description: "You have been successfully logged in.",
+        description: "Redirecting to your dashboard...",
       })
-      router.push("/")
     } else {
+      setLoading(false)
       toast({
         title: "Login Failed",
         description: message || "Invalid email or password.",
