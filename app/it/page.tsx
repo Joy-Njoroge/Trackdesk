@@ -46,13 +46,17 @@ export default function ITDashboard() {
 
       try {
         setIsLoadingData(true)
-        const [dashboardStats, activityLogs] = await Promise.all([
-          getDashboardStats(),
-          getActivityLogs(5), // Get last 5 activities
-        ])
+        const [statsRes, activityRes] = await Promise.all([
+  fetch("/api/dashboard/stats"),
+  fetch("/api/dashboard/activity"),
+])
 
-        setStats(dashboardStats)
-        setRecentActivity(activityLogs)
+const dashboardStats = await statsRes.json()
+const activityLogs = await activityRes.json()
+
+setStats(dashboardStats)
+setRecentActivity(activityLogs)
+
       } catch (error) {
         console.error("Error fetching dashboard data:", error)
       } finally {
