@@ -49,7 +49,7 @@ export function LoginForm() {
         title: "Login Successful",
         description: "You have been successfully logged in.",
       })
-      router.push("/")
+      router.push("/it")
     } else {
       toast({
         title: "Login Failed",
