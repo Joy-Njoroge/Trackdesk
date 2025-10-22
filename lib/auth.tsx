@@ -102,8 +102,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (profile) {
           setUser(profile)
           setIsAuthenticated(true)
+          setIsLoading(false)
         }
-        setIsLoading(false)
       } else if (event === "SIGNED_OUT") {
         setUser(null)
         setSupabaseUser(null)
@@ -116,7 +116,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   const login = useCallback(async (email: string, password: string) => {
-    setIsLoading(true)
     try {
       const trimmedEmail = email?.trim()
       const trimmedPassword = password?.trim()
@@ -153,8 +152,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch (error) {
       console.error("Login error:", error)
       return { success: false, message: "An error occurred during login." }
-    } finally {
-      setIsLoading(false)
     }
   }, [])
 

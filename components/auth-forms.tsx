@@ -30,7 +30,7 @@ export function LoginForm() {
   }, [])
 
   useEffect(() => {
-    if (user && !authLoading && !loading) {
+    if (user && !authLoading) {
       console.log("[v0] User profile loaded, redirecting based on role:", user.role)
 
       if (isITAdmin || isITTechnician) {
@@ -41,7 +41,7 @@ export function LoginForm() {
         router.push("/employee")
       }
     }
-  }, [user, authLoading, loading, isITAdmin, isITTechnician, isEmployee, router])
+  }, [user, authLoading, isITAdmin, isITTechnician, isEmployee, router])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -54,7 +54,7 @@ export function LoginForm() {
     const { success, message } = await login(trimmedEmail, trimmedPassword)
 
     if (success) {
-      console.log("[v0] Login successful, user profile will be fetched by auth listener")
+      console.log("[v0] Login successful, waiting for auth state update...")
       if (rememberMe) {
         localStorage.setItem("trackdesk_remembered_email", trimmedEmail)
       } else {
@@ -65,7 +65,6 @@ export function LoginForm() {
         title: "Login Successful",
         description: "Redirecting to your dashboard...",
       })
-      // Don't set loading to false here - let the useEffect handle the redirect
     } else {
       console.log("[v0] Login failed:", message)
       setLoading(false)
