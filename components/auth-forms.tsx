@@ -18,7 +18,6 @@ export function LoginForm() {
   const [password, setPassword] = useState("")
   const [rememberMe, setRememberMe] = useState(false)
   const [loading, setLoading] = useState(false)
-  const [redirecting, setRedirecting] = useState(false)
   const { login, user, isITAdmin, isITTechnician, isEmployee, isLoading: authLoading } = useAuth()
   const router = useRouter()
 
@@ -31,20 +30,18 @@ export function LoginForm() {
   }, [])
 
   useEffect(() => {
-    if (redirecting && user && !authLoading) {
-      console.log("[v0] Redirecting user based on role:", user.role)
+    if (user && !authLoading && !loading) {
+      console.log("[v0] User profile loaded, redirecting based on role:", user.role)
+
       if (isITAdmin || isITTechnician) {
-        console.log("[v0] Redirecting to IT dashboard")
+        console.log("[v0] Redirecting IT staff to /it dashboard")
         router.push("/it")
       } else if (isEmployee) {
-        console.log("[v0] Redirecting to employee dashboard")
+        console.log("[v0] Redirecting employee to /employee dashboard")
         router.push("/employee")
       }
-      // Reset states after redirect
-      setLoading(false)
-      setRedirecting(false)
     }
-  }, [redirecting, user, isITAdmin, isITTechnician, isEmployee, authLoading, router])
+  }, [user, authLoading, loading, isITAdmin, isITTechnician, isEmployee, router])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -57,7 +54,7 @@ export function LoginForm() {
     const { success, message } = await login(trimmedEmail, trimmedPassword)
 
     if (success) {
-      console.log("[v0] Login successful, waiting for user profile...")
+      console.log("[v0] Login successful, user profile will be fetched by auth listener")
       if (rememberMe) {
         localStorage.setItem("trackdesk_remembered_email", trimmedEmail)
       } else {
@@ -68,8 +65,7 @@ export function LoginForm() {
         title: "Login Successful",
         description: "Redirecting to your dashboard...",
       })
-
-      setRedirecting(true)
+      // Don't set loading to false here - let the useEffect handle the redirect
     } else {
       console.log("[v0] Login failed:", message)
       setLoading(false)
@@ -120,8 +116,8 @@ export function LoginForm() {
               Remember me
             </Label>
           </div>
-          <Button type="submit" className="w-full" disabled={loading || redirecting}>
-            {loading || redirecting ? "Logging in..." : "Login"}
+          <Button type="submit" className="w-full" disabled={loading || authLoading}>
+            {loading || authLoading ? "Logging in..." : "Login"}
           </Button>
         </form>
       </CardContent>
