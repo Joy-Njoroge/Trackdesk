@@ -7,7 +7,7 @@ import { useAuth } from "@/lib/auth"
 
 export function RealtimeNotifications() {
   const { user } = useAuth()
-  const { tickets, assets, activityLogs, isConnected } = useRealtime()
+  const { tickets, assets, activityLogs } = useRealtime()
   const [lastTicketCount, setLastTicketCount] = useState(0)
   const [lastAssetCount, setLastAssetCount] = useState(0)
   const [lastActivityCount, setLastActivityCount] = useState(0)
@@ -62,19 +62,5 @@ export function RealtimeNotifications() {
     setLastActivityCount(activityLogs.length)
   }, [activityLogs, lastActivityCount, user])
 
-  return (
-    <div className="fixed bottom-4 right-4 z-50">
-      {isConnected ? (
-        <div className="flex items-center gap-2 bg-green-100 text-green-800 px-3 py-2 rounded-lg shadow-lg">
-          <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse"></div>
-          <span className="text-sm font-medium">Live Updates Active</span>
-        </div>
-      ) : (
-        <div className="flex items-center gap-2 bg-gray-100 text-gray-600 px-3 py-2 rounded-lg shadow-lg">
-          <div className="w-2 h-2 bg-gray-400 rounded-full"></div>
-          <span className="text-sm font-medium">Connecting...</span>
-        </div>
-      )}
-    </div>
-  )
+  return null
 }
