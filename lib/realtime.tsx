@@ -12,6 +12,7 @@ interface RealtimeContextType {
   activityLogs: DatabaseActivityLog[]
   notifications: DatabaseNotification[]
   isConnected: boolean
+  isAuthenticated: boolean
   subscribeToTickets: () => void
   subscribeToAssets: () => void
   subscribeToActivity: () => void
@@ -225,13 +226,14 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       activityLogs,
       notifications,
       isConnected,
+      isAuthenticated,
       subscribeToTickets,
       subscribeToAssets,
       subscribeToActivity,
       subscribeToNotifications,
       unsubscribeAll,
     }),
-    [tickets, assets, activityLogs, notifications, isConnected],
+    [tickets, assets, activityLogs, notifications, isConnected, isAuthenticated],
   )
 
   return <RealtimeContext.Provider value={value}>{children}</RealtimeContext.Provider>
@@ -246,41 +248,45 @@ export function useRealtime() {
 }
 
 export function useRealtimeTickets() {
-  const { tickets, subscribeToTickets, isConnected } = useRealtime()
+  const { tickets, subscribeToTickets, isConnected, isAuthenticated } = useRealtime()
 
+  // subscribeToTickets() no-ops until auth has resolved -- depending on
+  // isAuthenticated (rather than running once on mount) means it actually
+  // fires again once that becomes true, instead of silently never subscribing
+  // when this hook happens to run before the initial auth check completes.
   useEffect(() => {
     subscribeToTickets()
-  }, [])
+  }, [isAuthenticated])
 
   return { tickets, isConnected }
 }
 
 export function useRealtimeAssets() {
-  const { assets, subscribeToAssets, isConnected } = useRealtime()
+  const { assets, subscribeToAssets, isConnected, isAuthenticated } = useRealtime()
 
   useEffect(() => {
     subscribeToAssets()
-  }, [])
+  }, [isAuthenticated])
 
   return { assets, isConnected }
 }
 
 export function useRealtimeActivity() {
-  const { activityLogs, subscribeToActivity, isConnected } = useRealtime()
+  const { activityLogs, subscribeToActivity, isConnected, isAuthenticated } = useRealtime()
 
   useEffect(() => {
     subscribeToActivity()
-  }, [])
+  }, [isAuthenticated])
 
   return { activityLogs, isConnected }
 }
 
 export function useRealtimeNotifications() {
-  const { notifications, subscribeToNotifications, isConnected } = useRealtime()
+  const { notifications, subscribeToNotifications, isConnected, isAuthenticated } = useRealtime()
 
   useEffect(() => {
     subscribeToNotifications()
-  }, [])
+  }, [isAuthenticated])
 
   return { notifications, isConnected }
 }

@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { getAssetsAssignedToUser, type DatabaseAsset } from "@/lib/database"
 import { useAuth } from "@/lib/auth"
+import { useRealtimeAssets } from "@/lib/realtime"
 import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
 import { Package, Search, Loader2 } from "lucide-react"
@@ -15,6 +16,7 @@ import { Package, Search, Loader2 } from "lucide-react"
 export default function EmployeeAssetsPage() {
   const { user, isAuthenticated, isEmployee, isLoading } = useAuth()
   const router = useRouter()
+  const { assets: liveAssetEvents } = useRealtimeAssets()
   const [assets, setAssets] = useState<DatabaseAsset[]>([])
   const [searchTerm, setSearchTerm] = useState("")
   const [loading, setLoading] = useState(true)
@@ -25,7 +27,10 @@ export default function EmployeeAssetsPage() {
     } else if (user) {
       loadUserAssets()
     }
-  }, [isAuthenticated, isEmployee, isLoading, router, user])
+    // liveAssetEvents.length changing means some asset changed somewhere in the
+    // system (assignment isn't filtered server-side) -- re-fetch our own
+    // assigned list rather than trying to merge/filter the event locally.
+  }, [isAuthenticated, isEmployee, isLoading, router, user, liveAssetEvents.length])
 
   const loadUserAssets = async () => {
     if (!user) return

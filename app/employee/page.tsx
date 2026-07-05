@@ -12,6 +12,7 @@ import {
   type DatabaseAsset,
 } from "@/lib/database"
 import { useAuth } from "@/lib/auth"
+import { useRealtimeAssets } from "@/lib/realtime"
 import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
 import { Loader2, TicketIcon, FileText, HardDrive, Bell } from "lucide-react"
@@ -21,6 +22,7 @@ import { Badge } from "@/components/ui/badge"
 export default function EmployeeDashboardPage() {
   const { user, isAuthenticated, isEmployee, isLoading } = useAuth()
   const router = useRouter()
+  const { assets: liveAssetEvents } = useRealtimeAssets()
   const [myTickets, setMyTickets] = useState<DatabaseTicket[]>([])
   const [myRequests, setMyRequests] = useState<DatabaseAssetRequest[]>([])
   const [myAssets, setMyAssets] = useState<DatabaseAsset[]>([])
@@ -32,7 +34,10 @@ export default function EmployeeDashboardPage() {
     } else if (!isLoading && isAuthenticated && user) {
       loadDashboardData()
     }
-  }, [isAuthenticated, isEmployee, isLoading, router, user])
+    // liveAssetEvents.length changing means some asset changed somewhere in the
+    // system (assignment isn't filtered server-side) -- re-fetch our own
+    // assigned-assets count rather than trying to merge/filter the event locally.
+  }, [isAuthenticated, isEmployee, isLoading, router, user, liveAssetEvents.length])
 
   const loadDashboardData = async () => {
     if (!user) return
