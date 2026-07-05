@@ -44,6 +44,26 @@ export function LoginForm() {
     }
   }, [user, authLoading, isITAdmin, isITTechnician, isEmployee, router])
 
+  // Signing in only starts the profile fetch (handled elsewhere in AuthProvider) --
+  // this button's spinner has no way to know if that hangs or silently fails. Without
+  // this guard, a blocked/slow request (e.g. a browser extension interfering, per an
+  // incident where McAfee WebAdvisor hung the request) leaves the button spinning
+  // forever with no feedback. If the redirect above hasn't happened in time, give up
+  // and let the user retry instead of hanging silently.
+  useEffect(() => {
+    if (!loading) return
+    const timeoutId = setTimeout(() => {
+      setLoading(false)
+      toast({
+        title: "Login is taking too long",
+        description:
+          "We signed you in but couldn't load your profile in time. Check your connection (or a browser extension blocking requests) and try again.",
+        variant: "destructive",
+      })
+    }, 15000)
+    return () => clearTimeout(timeoutId)
+  }, [loading])
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setLoading(true)
