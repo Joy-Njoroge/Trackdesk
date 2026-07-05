@@ -8,7 +8,16 @@ import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { getTickets, getUsers, updateTicket, logActivity, type DatabaseTicket, type DatabaseUser } from "@/lib/database"
+import {
+  getTickets,
+  getUsers,
+  updateTicket,
+  logActivity,
+  formatTicketNumber,
+  createNotification,
+  type DatabaseTicket,
+  type DatabaseUser,
+} from "@/lib/database"
 import { useAuth } from "@/lib/auth"
 import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
@@ -86,6 +95,16 @@ export default function ITTicketsPage() {
           details: { assigned_to: assignedToId },
         })
 
+        if (assignedToId && assignedToId !== "Unassigned" && assignedToId !== user?.id) {
+          await createNotification({
+            user_id: assignedToId,
+            message: `You've been assigned ticket ${formatTicketNumber(targetTicket.ticket_number)}: ${targetTicket.title}`,
+            type: "info",
+            category: "ticket",
+            action_url: `/tickets/${ticketId}`,
+          })
+        }
+
         // Refresh tickets
         await loadData()
 
@@ -147,7 +166,7 @@ export default function ITTicketsPage() {
       ticket.description.toLowerCase().includes(searchTerm.toLowerCase()) ||
       (ticket.requester?.name && ticket.requester.name.toLowerCase().includes(searchTerm.toLowerCase())) ||
       (ticket.requester?.department && ticket.requester.department.toLowerCase().includes(searchTerm.toLowerCase())) ||
-      ticket.id.toLowerCase().includes(searchTerm.toLowerCase())
+      formatTicketNumber(ticket.ticket_number).toLowerCase().includes(searchTerm.toLowerCase())
 
     const matchesStatus = filterStatus === "All" || ticket.status === filterStatus
     const matchesPriority = filterPriority === "All" || ticket.priority === filterPriority
@@ -309,7 +328,7 @@ export default function ITTicketsPage() {
                   ) : (
                     filteredTickets.map((ticket) => (
                       <TableRow key={ticket.id}>
-                        <TableCell className="font-medium">{ticket.id}</TableCell>
+                        <TableCell className="font-medium">{formatTicketNumber(ticket.ticket_number)}</TableCell>
                         <TableCell className="max-w-[200px] truncate">{ticket.title}</TableCell>
                         <TableCell>{ticket.requester?.name || "N/A"}</TableCell>
                         <TableCell>{ticket.requester?.department || "N/A"}</TableCell>

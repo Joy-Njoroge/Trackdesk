@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { getAssetRequestsByUserId, type DatabaseAssetRequest } from "@/lib/database"
+import { getAssetRequestsByUserId, formatRequestNumber, type DatabaseAssetRequest } from "@/lib/database"
 import { useAuth } from "@/lib/auth"
 import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
@@ -56,6 +56,7 @@ export default function EmployeeRequestsPage() {
 
   const filteredRequests = requests.filter(
     (request) =>
+      formatRequestNumber(request.request_number).toLowerCase().includes(searchTerm.toLowerCase()) ||
       request.asset_type.toLowerCase().includes(searchTerm.toLowerCase()) ||
       request.justification.toLowerCase().includes(searchTerm.toLowerCase()) ||
       request.status.toLowerCase().includes(searchTerm.toLowerCase()),
@@ -141,7 +142,7 @@ export default function EmployeeRequestsPage() {
                   ) : (
                     filteredRequests.map((request) => (
                       <TableRow key={request.id}>
-                        <TableCell className="font-medium">{request.id}</TableCell>
+                        <TableCell className="font-medium">{formatRequestNumber(request.request_number)}</TableCell>
                         <TableCell>{request.asset_type}</TableCell>
                         <TableCell className="max-w-[200px] truncate">{request.justification}</TableCell>
                         <TableCell>

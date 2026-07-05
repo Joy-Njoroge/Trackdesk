@@ -3,7 +3,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { useRouter } from "next/navigation"
-import type { User } from "@supabase/supabase-js"
+import type { AuthChangeEvent, Session, User } from "@supabase/supabase-js"
 
 interface TrackDeskUser {
   id: string
@@ -29,9 +29,10 @@ interface AuthContextType {
     password: string
     confirmPassword: string
     department: string
-    role: "employee" | "it_technician" | "it_admin"
   }) => Promise<{ success: boolean; message?: string }>
   logout: () => Promise<void>
+  requestPasswordReset: (email: string) => Promise<{ success: boolean; message?: string }>
+  updatePassword: (newPassword: string) => Promise<{ success: boolean; message?: string }>
   isAuthenticated: boolean
   isLoading: boolean
   isITStaff: boolean
@@ -92,7 +93,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange(async (event, session) => {
+    } = supabase.auth.onAuthStateChange(async (event: AuthChangeEvent, session: Session | null) => {
       console.log("[v0] Auth state changed:", event)
       if (event === "SIGNED_IN" && session?.user) {
         console.log("[v0] User signed in, fetching profile...")
@@ -162,7 +163,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       password: string
       confirmPassword: string
       department: string
-      role: "employee" | "it_technician" | "it_admin"
     }) => {
       setIsLoading(true)
       try {
@@ -174,12 +174,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           return { success: false, message: "Passwords do not match." }
         }
 
-        // Sign up with Supabase Auth
+        // Sign up with Supabase Auth. The profile row in public.users is created by
+        // a database trigger (handle_new_auth_user) reading this metadata, not by a
+        // client-side insert -- there's no active session yet at this point (email
+        // confirmation is pending), so RLS would reject a client-side insert anyway.
         const { data, error } = await supabase.auth.signUp({
           email: userData.email.trim(),
           password: userData.password,
           options: {
             emailRedirectTo: process.env.NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL || window.location.origin,
+            data: {
+              name: userData.name.trim(),
+              department: userData.department,
+            },
           },
         })
 
@@ -188,22 +195,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
 
         if (data.user) {
-          // Create user profile in database
-          const { error: profileError } = await supabase.from("users").insert({
-            id: data.user.id,
-            email: userData.email.trim(),
-            name: userData.name.trim(),
-            role: userData.role,
-            department: userData.department,
-            employee_id: `EMP${String(Date.now()).slice(-6)}`,
-            status: "active",
-          })
-
-          if (profileError) {
-            console.error("Error creating user profile:", profileError)
-            return { success: false, message: "Failed to create user profile." }
-          }
-
           // Log activity
           await supabase.from("activity_logs").insert({
             user_id: data.user.id,
@@ -211,7 +202,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             resource_type: "user",
             details: {
               name: userData.name,
-              role: userData.role,
               department: userData.department,
             },
           })
@@ -234,26 +224,59 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   )
 
   const logout = useCallback(async () => {
+    // Callers must await this before navigating themselves -- clearing local
+    // state and redirecting only after signOut() resolves means the Supabase
+    // session is actually gone server-side by the time the UI claims "logged out".
+    const loggedOutUser = user
+
     try {
-      if (user) {
-        // Log activity before logout
+      if (loggedOutUser) {
         await supabase.from("activity_logs").insert({
-          user_id: user.id,
+          user_id: loggedOutUser.id,
           action: "User Logout",
           resource_type: "auth",
-          details: { email: user.email },
+          details: { email: loggedOutUser.email },
         })
       }
 
       await supabase.auth.signOut()
-      setUser(null)
-      setSupabaseUser(null)
-      setIsAuthenticated(false)
-      router.push("/login")
     } catch (error) {
       console.error("Logout error:", error)
     }
+
+    setUser(null)
+    setSupabaseUser(null)
+    setIsAuthenticated(false)
+    router.push("/login")
   }, [user, router])
+
+  const requestPasswordReset = useCallback(async (email: string) => {
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+        redirectTo: `${window.location.origin}/reset-password`,
+      })
+      if (error) {
+        return { success: false, message: error.message }
+      }
+      return { success: true }
+    } catch (error) {
+      console.error("Password reset request error:", error)
+      return { success: false, message: "Something went wrong. Please try again." }
+    }
+  }, [])
+
+  const updatePassword = useCallback(async (newPassword: string) => {
+    try {
+      const { error } = await supabase.auth.updateUser({ password: newPassword })
+      if (error) {
+        return { success: false, message: error.message }
+      }
+      return { success: true }
+    } catch (error) {
+      console.error("Password update error:", error)
+      return { success: false, message: "Something went wrong. Please try again." }
+    }
+  }, [])
 
   const isITAdmin = user?.role === "it_admin"
   const isITTechnician = user?.role === "it_technician"
@@ -267,6 +290,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       login,
       signup,
       logout,
+      requestPasswordReset,
+      updatePassword,
       isAuthenticated,
       isLoading,
       isITStaff,
@@ -280,6 +305,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       login,
       signup,
       logout,
+      requestPasswordReset,
+      updatePassword,
       isAuthenticated,
       isLoading,
       isITStaff,

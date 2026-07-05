@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { getTicketsReportedByUser, type DatabaseTicket } from "@/lib/database"
+import { getTicketsReportedByUser, formatTicketNumber, type DatabaseTicket } from "@/lib/database"
 import { useAuth } from "@/lib/auth"
 import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
@@ -60,7 +60,7 @@ export default function EmployeeTicketsPage() {
       ticket.description.toLowerCase().includes(searchTerm.toLowerCase()) ||
       ticket.status.toLowerCase().includes(searchTerm.toLowerCase()) ||
       (ticket.category && ticket.category.toLowerCase().includes(searchTerm.toLowerCase())) ||
-      ticket.id.toLowerCase().includes(searchTerm.toLowerCase()),
+      formatTicketNumber(ticket.ticket_number).toLowerCase().includes(searchTerm.toLowerCase()),
   )
 
   const getPriorityBadgeVariant = (priority: DatabaseTicket["priority"]) => {
@@ -160,7 +160,7 @@ export default function EmployeeTicketsPage() {
                   ) : (
                     filteredTickets.map((ticket) => (
                       <TableRow key={ticket.id}>
-                        <TableCell className="font-medium">{ticket.id}</TableCell>
+                        <TableCell className="font-medium">{formatTicketNumber(ticket.ticket_number)}</TableCell>
                         <TableCell className="max-w-[200px] truncate">{ticket.title}</TableCell>
                         <TableCell>{ticket.category || "N/A"}</TableCell>
                         <TableCell>
@@ -177,7 +177,7 @@ export default function EmployeeTicketsPage() {
                         <TableCell>{ticket.assigned_user?.name || "Unassigned"}</TableCell>
                         <TableCell>{new Date(ticket.created_at).toLocaleDateString()}</TableCell>
                         <TableCell className="text-right">
-                          <Link href={`/employee/tickets/${ticket.id}`}>
+                          <Link href={`/tickets/${ticket.id}`}>
                             <Button variant="outline" size="sm">
                               View Details
                             </Button>

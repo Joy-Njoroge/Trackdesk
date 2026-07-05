@@ -38,40 +38,28 @@ export async function middleware(request: NextRequest) {
     },
   )
 
-  const authPromise = supabase.auth.getUser()
-  const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error("Auth check timeout")), 5000))
+  const isProtectedRoute = pathname.startsWith("/it") || pathname.startsWith("/employee")
 
-  let user = null
-  try {
-    const {
-      data: { user: authUser },
-    } = await Promise.race([authPromise, timeoutPromise])
-    user = authUser
-  } catch (error) {
-    console.error("Auth check error:", error)
-    // If auth check fails, redirect to login for protected routes
-    if (pathname.startsWith("/it") || pathname.startsWith("/employee")) {
-      const url = request.nextUrl.clone()
-      url.pathname = "/login"
-      return NextResponse.redirect(url)
-    }
-  }
+  // A slow-but-eventually-successful auth check used to be treated the same
+  // as "definitely logged out" here, bouncing legitimately logged-in users to
+  // /login whenever Supabase took more than 5s to respond (which happened
+  // repeatedly in practice). Every protected page already has its own
+  // client-side auth guard via useAuth(), so this middleware redirect is a
+  // fast-path optimization, not the only line of defense -- it should only
+  // ever fire on a *confirmed* "no user", never on a timeout or transient
+  // error. On uncertainty, fail open and let the page-level guard decide.
+  if (isProtectedRoute) {
+    const timeoutPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), 8000))
 
-  // Protect IT routes
-  if (pathname.startsWith("/it")) {
-    if (!user) {
-      const url = request.nextUrl.clone()
-      url.pathname = "/login"
-      return NextResponse.redirect(url)
-    }
-  }
-
-  // Protect employee routes
-  if (pathname.startsWith("/employee")) {
-    if (!user) {
-      const url = request.nextUrl.clone()
-      url.pathname = "/login"
-      return NextResponse.redirect(url)
+    try {
+      const result = await Promise.race([supabase.auth.getUser(), timeoutPromise])
+      if (result && result.data.user === null) {
+        const url = request.nextUrl.clone()
+        url.pathname = "/login"
+        return NextResponse.redirect(url)
+      }
+    } catch (error) {
+      console.error("Auth check error:", error)
     }
   }
 

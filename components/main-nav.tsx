@@ -2,30 +2,42 @@
 
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
+import { useEffect, useState } from "react"
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/lib/auth"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import { Bell, LogOut, Settings, UserIcon, LayoutDashboard, HardDrive, Ticket, Users, FileText } from "lucide-react"
+import { Bell, LogOut, Settings, UserIcon, LayoutDashboard, HardDrive, Ticket, Users, FileText, Building2 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
-import { mockNotifications } from "@/lib/data"
+import { getUnreadNotificationCount } from "@/lib/database"
+import { useRealtimeNotifications } from "@/lib/realtime"
 import { toast } from "@/hooks/use-toast"
 
 export function MainNav() {
   const pathname = usePathname()
   const router = useRouter()
   const { user, isAuthenticated, logout, isITAdmin, isITTechnician, isEmployee } = useAuth()
+  const { notifications: liveNotifications } = useRealtimeNotifications()
+  const [unreadNotificationsCount, setUnreadNotificationsCount] = useState(0)
 
-  const unreadNotificationsCount = mockNotifications.filter((n) => n.userId === user?.id && !n.read).length
+  useEffect(() => {
+    if (!user) {
+      setUnreadNotificationsCount(0)
+      return
+    }
+    getUnreadNotificationCount(user.id).then(setUnreadNotificationsCount)
+    // liveNotifications.length changing means a new notification just arrived
+    // over the realtime channel -- re-fetch the authoritative count rather
+    // than trying to merge/dedupe against it locally.
+  }, [user, liveNotifications.length])
 
-  const handleLogout = () => {
-    logout()
+  const handleLogout = async () => {
+    await logout()
     toast({
       title: "Logged Out",
       description: "You have been successfully logged out.",
     })
-    router.push("/login")
   }
 
   const getNavItems = () => {
@@ -47,7 +59,10 @@ export function MainNav() {
       { name: "Requests", href: "/it/requests", icon: FileText },
     ]
 
-    const adminNav = [{ name: "User Management", href: "/it/users", icon: Users }]
+    const adminNav = [
+      { name: "User Management", href: "/it/users", icon: Users },
+      { name: "Branches", href: "/it/branches", icon: Building2 },
+    ]
 
     if (isITAdmin) {
       return [...itNav, ...adminNav]
@@ -88,8 +103,12 @@ export function MainNav() {
           {isAuthenticated && (
             <>
               <Link href="/notifications" className="relative">
-                <Button variant="ghost" size="icon" className="relative">
-                  <Bell className="h-5 w-5 text-gray-600 dark:text-gray-400" />
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="relative bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700"
+                >
+                  <Bell className="h-5 w-5 text-gray-700 dark:text-gray-200" />
                   {unreadNotificationsCount > 0 && (
                     <Badge
                       variant="destructive"

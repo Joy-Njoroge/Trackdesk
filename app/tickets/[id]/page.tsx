@@ -8,8 +8,19 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import { mockTickets, getTicketById, mockUsers, simulateApiCall, type Comment, type TicketStatus } from "@/lib/data"
+import { Checkbox } from "@/components/ui/checkbox"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import {
+  getTicketById,
+  getTicketComments,
+  createTicketComment,
+  updateTicket,
+  logActivity,
+  formatTicketNumber,
+  createNotification,
+  type DatabaseTicket,
+  type DatabaseTicketComment,
+} from "@/lib/database"
 import { useAuth } from "@/lib/auth"
 import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
@@ -21,27 +32,45 @@ export default function TicketDetailPage({ params }: { params: { id: string } })
   const { id } = params
   const { user, isAuthenticated, isITStaff, isLoading } = useAuth()
   const router = useRouter()
-  const [ticket, setTicket] = useState(getTicketById(id))
+  const [ticket, setTicket] = useState<DatabaseTicket | null>(null)
+  const [comments, setComments] = useState<DatabaseTicketComment[]>([])
+  const [loadingTicket, setLoadingTicket] = useState(true)
   const [newComment, setNewComment] = useState("")
+  const [isInternal, setIsInternal] = useState(false)
   const [isSubmittingComment, setIsSubmittingComment] = useState(false)
   const [isUpdatingTicket, setIsUpdatingTicket] = useState(false)
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
       router.replace("/login")
-    } else if (!isLoading && isAuthenticated && !ticket) {
+      return
+    }
+    if (!isLoading && isAuthenticated) {
+      loadTicket()
+    }
+  }, [isAuthenticated, isLoading, router, id])
+
+  const loadTicket = async () => {
+    setLoadingTicket(true)
+    const [foundTicket, foundComments] = await Promise.all([getTicketById(id), getTicketComments(id)])
+    if (!foundTicket) {
       toast({
         title: "Ticket Not Found",
-        description: `Ticket with ID ${id} does not exist.`,
+        description: `Ticket with ID ${id} does not exist or you don't have access to it.`,
         variant: "destructive",
       })
-      router.replace(isITStaff ? "/it/tickets" : "/tickets")
+      router.replace(isITStaff ? "/it/tickets" : "/employee/tickets")
+      return
     }
-  }, [isAuthenticated, isLoading, router, ticket, id, isITStaff])
+    setTicket(foundTicket)
+    setComments(foundComments)
+    setLoadingTicket(false)
+  }
 
-  if (isLoading || !isAuthenticated || !ticket) {
+  if (isLoading || loadingTicket || !isAuthenticated || !ticket) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-blue-50 to-purple-50">
+        <Loader2 className="h-6 w-6 animate-spin mr-2" />
         <p>Loading ticket details...</p>
       </div>
     )
@@ -49,111 +78,82 @@ export default function TicketDetailPage({ params }: { params: { id: string } })
 
   const handleAddComment = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!newComment.trim()) {
-      toast({
-        title: "Error",
-        description: "Comment cannot be empty.",
-        variant: "destructive",
-      })
-      return
-    }
-    if (!user) {
-      toast({
-        title: "Authentication Error",
-        description: "You must be logged in to add a comment.",
-        variant: "destructive",
-      })
-      return
-    }
+    if (!newComment.trim() || !user) return
 
     setIsSubmittingComment(true)
-
-    const comment: Comment = {
-      id: `C${String(ticket.comments?.length || 0 + 1).padStart(3, "0")}-${Date.now()}`,
-      userId: user.id,
-      userName: user.name,
-      text: newComment,
-      createdAt: new Date().toISOString(),
-      isInternal: isITStaff, // IT staff comments are internal
-    }
-
-    const updatedTicket = {
-      ...ticket,
-      comments: [...(ticket.comments || []), comment],
-      updatedAt: new Date().toISOString(),
-    }
-
     try {
-      const ticketIndex = mockTickets.findIndex((t) => t.id === ticket.id)
-      if (ticketIndex !== -1) {
-        mockTickets[ticketIndex] = updatedTicket
-        setTicket(updatedTicket) // Update local state
-        setNewComment("") // Clear input
-        toast({ title: "Comment Added", description: "Your comment has been added." })
-      } else {
-        throw new Error("Ticket not found for comment update.")
-      }
-      await simulateApiCall(updatedTicket)
-    } catch (error: any) {
-      toast({
-        title: "Error",
-        description: `Failed to add comment: ${error.message || "Unknown error"}`,
-        variant: "destructive",
+      const comment = await createTicketComment({
+        ticket_id: ticket.id,
+        user_id: user.id,
+        comment_text: newComment.trim(),
+        is_internal: isITStaff && isInternal,
       })
+
+      if (!comment) throw new Error("Failed to add comment")
+
+      setComments((prev) => [...prev, comment])
+      setNewComment("")
+      setIsInternal(false)
+      toast({ title: "Comment Added", description: "Your comment has been added." })
+
+      if (!comment.is_internal) {
+        const recipientId = isITStaff ? ticket.requester_id : ticket.assigned_to
+        if (recipientId && recipientId !== user.id) {
+          await createNotification({
+            user_id: recipientId,
+            message: `New reply on ticket ${formatTicketNumber(ticket.ticket_number)}: ${ticket.title}`,
+            type: "info",
+            category: "ticket",
+            action_url: `/tickets/${ticket.id}`,
+          })
+        }
+      }
+    } catch (error) {
+      console.error("[v0] Error adding comment:", error)
+      toast({ title: "Error", description: "Failed to add comment.", variant: "destructive" })
     } finally {
       setIsSubmittingComment(false)
     }
   }
 
   const handleCloseTicket = async () => {
-    if (!user) {
-      toast({
-        title: "Authentication Error",
-        description: "You must be logged in to close a ticket.",
-        variant: "destructive",
-      })
-      return
-    }
-    if (!isITStaff) {
-      toast({
-        title: "Unauthorized",
-        description: "Only IT staff can close tickets.",
-        variant: "destructive",
-      })
-      return
-    }
+    if (!user || !isITStaff) return
 
     setIsUpdatingTicket(true)
-
-    const updatedTicket = {
-      ...ticket,
-      status: "Closed" as TicketStatus, // Explicitly cast to TicketStatus
-      closedAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    }
-
     try {
-      const ticketIndex = mockTickets.findIndex((t) => t.id === ticket.id)
-      if (ticketIndex !== -1) {
-        mockTickets[ticketIndex] = updatedTicket
-        setTicket(updatedTicket) // Update local state
-        toast({ title: "Ticket Closed", description: `Ticket ${ticket.id} has been closed.` })
-      } else {
-        throw new Error("Ticket not found for closure.")
-      }
-      await simulateApiCall(updatedTicket)
-    } catch (error: any) {
-      toast({
-        title: "Error",
-        description: `Failed to close ticket: ${error.message || "Unknown error"}`,
-        variant: "destructive",
+      const success = await updateTicket(ticket.id, { status: "closed" })
+      if (!success) throw new Error("Failed to close ticket")
+
+      await logActivity({
+        user_id: user.id,
+        action: "Ticket Closed",
+        resource_type: "ticket",
+        resource_id: ticket.id,
+        details: { title: ticket.title },
       })
+
+      setTicket((prev) => (prev ? { ...prev, status: "closed" } : prev))
+      toast({ title: "Ticket Closed", description: "This ticket has been closed." })
+
+      if (ticket.requester_id !== user.id) {
+        await createNotification({
+          user_id: ticket.requester_id,
+          message: `Your ticket ${formatTicketNumber(ticket.ticket_number)} has been closed: ${ticket.title}`,
+          type: "success",
+          category: "ticket",
+          action_url: `/tickets/${ticket.id}`,
+        })
+      }
+    } catch (error) {
+      console.error("[v0] Error closing ticket:", error)
+      toast({ title: "Error", description: "Failed to close ticket.", variant: "destructive" })
     } finally {
       setIsUpdatingTicket(false)
     }
   }
 
-  const canCloseTicket = isITStaff && ticket.status !== "Closed" && ticket.status !== "Resolved"
+  const canCloseTicket = isITStaff && ticket.status !== "closed" && ticket.status !== "resolved"
+  const canComment = ticket.status !== "closed"
 
   return (
     <div className="flex flex-col w-full min-h-screen bg-gray-50">
@@ -162,7 +162,7 @@ export default function TicketDetailPage({ params }: { params: { id: string } })
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-3xl font-bold text-gray-800">Ticket: {ticket.title}</h1>
-            <p className="text-lg text-gray-600">ID: {ticket.id}</p>
+            <p className="text-lg text-gray-600">ID: {formatTicketNumber(ticket.ticket_number)}</p>
           </div>
           {canCloseTicket && (
             <Button onClick={handleCloseTicket} disabled={isUpdatingTicket} variant="destructive">
@@ -187,57 +187,44 @@ export default function TicketDetailPage({ params }: { params: { id: string } })
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
                   <Label>Status</Label>
-                  <Input value={ticket.status} readOnly />
+                  <Input value={ticket.status.replace("_", " ")} readOnly className="capitalize" />
                 </div>
                 <div className="space-y-1">
                   <Label>Priority</Label>
-                  <Input value={ticket.priority} readOnly />
+                  <Input value={ticket.priority} readOnly className="capitalize" />
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
                   <Label>Category</Label>
-                  <Input value={ticket.category} readOnly />
+                  <Input value={ticket.category || "N/A"} readOnly />
                 </div>
                 <div className="space-y-1">
                   <Label>Reported By</Label>
-                  <Input value={`${ticket.reportedBy} (${ticket.department})`} readOnly />
+                  <Input
+                    value={`${ticket.requester?.name || "N/A"}${ticket.requester?.department ? ` (${ticket.requester.department})` : ""}`}
+                    readOnly
+                  />
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1">
                   <Label>Assigned To</Label>
-                  <Input value={ticket.assignedTo || "Unassigned"} readOnly />
+                  <Input value={ticket.assigned_user?.name || "Unassigned"} readOnly />
                 </div>
                 <div className="space-y-1">
                   <Label>Created At</Label>
-                  <Input value={new Date(ticket.createdAt).toLocaleString()} readOnly />
+                  <Input value={new Date(ticket.created_at).toLocaleString()} readOnly />
                 </div>
               </div>
               <div className="space-y-1">
                 <Label>Description</Label>
                 <Textarea value={ticket.description} readOnly className="min-h-[100px]" />
               </div>
-              {ticket.resolutionNotes && (
+              {ticket.resolved_at && (
                 <div className="space-y-1">
-                  <Label>Resolution Notes (IT)</Label>
-                  <Textarea value={ticket.resolutionNotes} readOnly className="min-h-[80px]" />
-                </div>
-              )}
-              {(ticket.resolvedAt || ticket.closedAt) && (
-                <div className="grid grid-cols-2 gap-4">
-                  {ticket.resolvedAt && (
-                    <div className="space-y-1">
-                      <Label>Resolved At</Label>
-                      <Input value={new Date(ticket.resolvedAt).toLocaleString()} readOnly />
-                    </div>
-                  )}
-                  {ticket.closedAt && (
-                    <div className="space-y-1">
-                      <Label>Closed At</Label>
-                      <Input value={new Date(ticket.closedAt).toLocaleString()} readOnly />
-                    </div>
-                  )}
+                  <Label>Resolved At</Label>
+                  <Input value={new Date(ticket.resolved_at).toLocaleString()} readOnly />
                 </div>
               )}
             </CardContent>
@@ -252,12 +239,9 @@ export default function TicketDetailPage({ params }: { params: { id: string } })
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="max-h-96 overflow-y-auto pr-2 space-y-4">
-                {ticket.comments && ticket.comments.length > 0 ? (
-                  ticket.comments.map((comment) => {
-                    const commentUser = mockUsers.find((u) => u.id === comment.userId)
-                    const isCurrentUser = user?.id === comment.userId
-                    // For non-IT staff, only show non-internal comments or comments by themselves
-                    if (!isITStaff && comment.isInternal && !isCurrentUser) return null
+                {comments.length > 0 ? (
+                  comments.map((comment) => {
+                    const isCurrentUser = user?.id === comment.user_id
 
                     return (
                       <div
@@ -266,35 +250,33 @@ export default function TicketDetailPage({ params }: { params: { id: string } })
                       >
                         {!isCurrentUser && (
                           <Avatar className="h-8 w-8">
-                            <AvatarImage src={commentUser?.avatar || "/placeholder.svg"} />
-                            <AvatarFallback>{commentUser?.name.charAt(0).toUpperCase()}</AvatarFallback>
+                            <AvatarFallback>{comment.user?.name?.charAt(0).toUpperCase() || "?"}</AvatarFallback>
                           </Avatar>
                         )}
                         <div
                           className={cn(
                             "rounded-lg p-3 max-w-[75%]",
                             isCurrentUser ? "bg-blue-100 text-blue-800" : "bg-gray-100 text-gray-800",
-                            comment.isInternal &&
+                            comment.is_internal &&
                               isITStaff &&
                               !isCurrentUser &&
-                              "border border-purple-300 bg-purple-50 text-purple-800", // Highlight internal comments for IT
+                              "border border-purple-300 bg-purple-50 text-purple-800",
                           )}
                         >
                           <p className="text-sm font-semibold">
-                            {isCurrentUser ? "You" : comment.userName}
-                            {comment.isInternal && isITStaff && (
+                            {isCurrentUser ? "You" : comment.user?.name || "Unknown"}
+                            {comment.is_internal && isITStaff && (
                               <span className="ml-2 text-xs text-purple-600">(Internal)</span>
                             )}
                           </p>
-                          <p className="text-sm mt-1">{comment.text}</p>
+                          <p className="text-sm mt-1">{comment.comment_text}</p>
                           <p className="text-xs text-muted-foreground mt-1 text-right">
-                            {new Date(comment.createdAt).toLocaleString()}
+                            {new Date(comment.created_at).toLocaleString()}
                           </p>
                         </div>
                         {isCurrentUser && (
                           <Avatar className="h-8 w-8">
-                            <AvatarImage src={commentUser?.avatar || "/placeholder.svg"} />
-                            <AvatarFallback>{commentUser?.name.charAt(0).toUpperCase()}</AvatarFallback>
+                            <AvatarFallback>{comment.user?.name?.charAt(0).toUpperCase() || "?"}</AvatarFallback>
                           </Avatar>
                         )}
                       </div>
@@ -304,26 +286,36 @@ export default function TicketDetailPage({ params }: { params: { id: string } })
                   <p className="text-center text-muted-foreground">No comments yet.</p>
                 )}
               </div>
-              <form onSubmit={handleAddComment} className="flex gap-2 pt-4 border-t">
-                <Textarea
-                  placeholder="Add a comment..."
-                  value={newComment}
-                  onChange={(e) => setNewComment(e.target.value)}
-                  className="flex-1 min-h-[40px] max-h-[120px]"
-                  disabled={ticket.status === "Closed" || ticket.status === "Resolved"} // Disable comment if ticket is closed/resolved
-                />
-                <Button
-                  type="submit"
-                  disabled={
-                    isSubmittingComment ||
-                    !newComment.trim() ||
-                    ticket.status === "Closed" ||
-                    ticket.status === "Resolved"
-                  }
-                >
-                  {isSubmittingComment ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-                  <span className="sr-only">Send</span>
-                </Button>
+              <form onSubmit={handleAddComment} className="space-y-2 pt-4 border-t">
+                {isITStaff && (
+                  <div className="flex items-center gap-2">
+                    <Checkbox
+                      id="is_internal"
+                      checked={isInternal}
+                      onCheckedChange={(checked) => setIsInternal(checked as boolean)}
+                    />
+                    <Label htmlFor="is_internal" className="text-sm font-normal">
+                      Internal note (not visible to requester)
+                    </Label>
+                  </div>
+                )}
+                <div className="flex gap-2">
+                  <Textarea
+                    placeholder="Add a comment..."
+                    value={newComment}
+                    onChange={(e) => setNewComment(e.target.value)}
+                    className="flex-1 min-h-[40px] max-h-[120px]"
+                    disabled={!canComment}
+                  />
+                  <Button type="submit" disabled={isSubmittingComment || !newComment.trim() || !canComment}>
+                    {isSubmittingComment ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Send className="h-4 w-4" />
+                    )}
+                    <span className="sr-only">Send</span>
+                  </Button>
+                </div>
               </form>
             </CardContent>
           </Card>

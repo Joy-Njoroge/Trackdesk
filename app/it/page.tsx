@@ -21,7 +21,7 @@ interface DashboardStats {
 }
 
 export default function ITDashboard() {
-  const { user, isAuthenticated, isITStaff, isLoading } = useAuth()
+  const { user, isAuthenticated, isITStaff, isITAdmin, isLoading } = useAuth()
   const router = useRouter()
 
   const [stats, setStats] = useState<DashboardStats>({
@@ -95,7 +95,7 @@ setRecentActivity(activityLogs)
           <div>
             <h1 className="text-3xl font-bold text-gray-800 flex items-center gap-2">
               <LayoutDashboard className="w-8 h-8 text-blue-600" />
-              IT Admin Dashboard
+              {isITAdmin ? "IT Admin Dashboard" : "IT Technician Dashboard"}
             </h1>
             <p className="text-gray-600">Welcome back, {user?.name}. Here's your system overview.</p>
           </div>

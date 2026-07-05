@@ -2,6 +2,7 @@ import type React from "react"
 import type { Metadata } from "next"
 import { Inter } from "next/font/google"
 import "./globals.css"
+import { Toaster } from "sonner"
 import { ThemeProvider } from "@/components/theme-provider"
 import { AuthProvider } from "@/lib/auth"
 import { RealtimeProvider } from "@/lib/realtime"
@@ -28,6 +29,7 @@ export default function RootLayout({
             <RealtimeProvider>
               {children}
               <RealtimeNotifications />
+              <Toaster richColors position="top-right" />
             </RealtimeProvider>
           </AuthProvider>
         </ThemeProvider>

@@ -1,5 +1,13 @@
 import { createClient } from "@/lib/supabase/client"
 
+export interface DatabaseBranch {
+  id: string
+  name: string
+  code: string
+  address: string | null
+  created_at: string
+}
+
 export interface DatabaseUser {
   id: string
   email: string
@@ -23,6 +31,7 @@ export interface DatabaseAsset {
   status: "available" | "assigned" | "maintenance" | "retired"
   condition: "excellent" | "good" | "fair" | "poor"
   assigned_to: string | null
+  assigned_date: string | null
   location: string | null
   purchase_date: string | null
   warranty_expiry: string | null
@@ -34,6 +43,7 @@ export interface DatabaseAsset {
 
 export interface DatabaseTicket {
   id: string
+  ticket_number: number
   title: string
   description: string
   status: "open" | "in_progress" | "resolved" | "closed"
@@ -50,8 +60,21 @@ export interface DatabaseTicket {
   asset?: DatabaseAsset
 }
 
+export interface DatabaseTicketComment {
+  id: string
+  ticket_id: string
+  user_id: string
+  comment_text: string
+  is_internal: boolean
+  created_at: string
+  user?: DatabaseUser
+}
+
+export const formatTicketNumber = (ticketNumber: number): string => `TK${String(ticketNumber).padStart(3, "0")}`
+
 export interface DatabaseAssetRequest {
   id: string
+  request_number: number
   requester_id: string
   asset_type: string
   justification: string
@@ -63,6 +86,8 @@ export interface DatabaseAssetRequest {
   approver?: DatabaseUser
 }
 
+export const formatRequestNumber = (requestNumber: number): string => `RQ${String(requestNumber).padStart(3, "0")}`
+
 export interface DatabaseActivityLog {
   id: string
   user_id: string | null
@@ -72,6 +97,17 @@ export interface DatabaseActivityLog {
   details: any
   created_at: string
   user?: DatabaseUser
+}
+
+export interface DatabaseNotification {
+  id: string
+  user_id: string
+  message: string
+  type: "info" | "success" | "warning" | "error"
+  category: string | null
+  action_url: string | null
+  read: boolean
+  created_at: string
 }
 
 // User operations
@@ -115,6 +151,58 @@ export const updateUser = async (id: string, updates: Partial<DatabaseUser>): Pr
   }
 
   return true
+}
+
+// Looks up a user by name (case-insensitive), creating a placeholder record if
+// none exists yet -- used when reassigning an asset to someone typed in by name
+// rather than picked from a list, e.g. a new hire who isn't in the system yet.
+export const findOrCreateUserByName = async (rawName: string): Promise<string | null> => {
+  const name = rawName.trim()
+  if (!name) return null
+
+  const supabase = createClient()
+
+  // Escape ILIKE wildcard metacharacters in user-typed input so a stray "%" or
+  // "_" can't turn this into a wildcard match against an unrelated user.
+  const escapedName = name.replace(/[\\%_]/g, (char) => `\\${char}`)
+
+  const { data: existing, error: findError } = await supabase
+    .from("users")
+    .select("id")
+    .ilike("name", escapedName)
+    .limit(1)
+    .maybeSingle()
+
+  if (findError) {
+    console.error("Error looking up user by name:", findError)
+    return null
+  }
+  if (existing) return existing.id
+
+  const email = `${name
+    .toLowerCase()
+    .replace(/[^a-z\s]/g, "")
+    .trim()
+    .replace(/\s+/g, ".")}@placeholder.trackdesk.local`
+
+  const { data: created, error: createError } = await supabase
+    .from("users")
+    .insert({
+      name,
+      email,
+      role: "employee",
+      status: "active",
+      employee_id: name.replace(/\s+/g, "_").toLowerCase(),
+    })
+    .select("id")
+    .single()
+
+  if (createError) {
+    console.error("Error creating user by name:", createError)
+    return null
+  }
+
+  return created.id
 }
 
 // Asset operations
@@ -253,7 +341,7 @@ export const getTicketById = async (id: string): Promise<DatabaseTicket | null> 
 }
 
 export const createTicket = async (
-  ticket: Omit<DatabaseTicket, "id" | "created_at" | "updated_at" | "resolved_at">,
+  ticket: Omit<DatabaseTicket, "id" | "ticket_number" | "created_at" | "updated_at" | "resolved_at">,
 ): Promise<DatabaseTicket | null> => {
   const supabase = createClient()
 
@@ -336,6 +424,52 @@ export const getTicketsAssignedToUser = async (userId: string): Promise<Database
   return data || []
 }
 
+// Ticket comment operations
+export const getTicketComments = async (ticketId: string): Promise<DatabaseTicketComment[]> => {
+  const supabase = createClient()
+
+  const { data, error } = await supabase
+    .from("ticket_comments")
+    .select(`
+      *,
+      user:user_id(*)
+    `)
+    .eq("ticket_id", ticketId)
+    .order("created_at", { ascending: true })
+
+  if (error) {
+    console.error("Error fetching ticket comments:", error)
+    return []
+  }
+
+  return data || []
+}
+
+export const createTicketComment = async (comment: {
+  ticket_id: string
+  user_id: string
+  comment_text: string
+  is_internal: boolean
+}): Promise<DatabaseTicketComment | null> => {
+  const supabase = createClient()
+
+  const { data, error } = await supabase
+    .from("ticket_comments")
+    .insert(comment)
+    .select(`
+      *,
+      user:user_id(*)
+    `)
+    .single()
+
+  if (error) {
+    console.error("Error creating ticket comment:", error)
+    return null
+  }
+
+  return data
+}
+
 // Asset request operations
 export const getAssetRequests = async (): Promise<DatabaseAssetRequest[]> => {
   const supabase = createClient()
@@ -379,7 +513,7 @@ export const getAssetRequestById = async (id: string): Promise<DatabaseAssetRequ
 }
 
 export const createAssetRequest = async (
-  request: Omit<DatabaseAssetRequest, "id" | "created_at" | "updated_at">,
+  request: Omit<DatabaseAssetRequest, "id" | "request_number" | "created_at" | "updated_at">,
 ): Promise<DatabaseAssetRequest | null> => {
   const supabase = createClient()
 
@@ -514,4 +648,154 @@ export const getDashboardStats = async () => {
       pendingRequests: 0,
     }
   }
+}
+
+// Notification operations
+export const getNotifications = async (userId: string): Promise<DatabaseNotification[]> => {
+  const supabase = createClient()
+
+  const { data, error } = await supabase
+    .from("notifications")
+    .select("*")
+    .eq("user_id", userId)
+    .order("created_at", { ascending: false })
+
+  if (error) {
+    console.error("Error fetching notifications:", error)
+    return []
+  }
+
+  return data || []
+}
+
+export const getUnreadNotificationCount = async (userId: string): Promise<number> => {
+  const supabase = createClient()
+
+  const { count, error } = await supabase
+    .from("notifications")
+    .select("*", { count: "exact", head: true })
+    .eq("user_id", userId)
+    .eq("read", false)
+
+  if (error) {
+    console.error("Error fetching unread notification count:", error)
+    return 0
+  }
+
+  return count || 0
+}
+
+export const createNotification = async (notification: {
+  user_id: string
+  message: string
+  type?: DatabaseNotification["type"]
+  category?: string
+  action_url?: string
+}): Promise<void> => {
+  const supabase = createClient()
+
+  const { error } = await supabase.from("notifications").insert(notification)
+  if (error) {
+    console.error("Error creating notification:", error)
+  }
+}
+
+export const markNotificationRead = async (id: string): Promise<boolean> => {
+  const supabase = createClient()
+
+  const { error } = await supabase.from("notifications").update({ read: true }).eq("id", id)
+  if (error) {
+    console.error("Error marking notification read:", error)
+    return false
+  }
+  return true
+}
+
+export const markAllNotificationsRead = async (userId: string): Promise<boolean> => {
+  const supabase = createClient()
+
+  const { error } = await supabase
+    .from("notifications")
+    .update({ read: true })
+    .eq("user_id", userId)
+    .eq("read", false)
+
+  if (error) {
+    console.error("Error marking all notifications read:", error)
+    return false
+  }
+  return true
+}
+
+export const deleteNotificationById = async (id: string): Promise<boolean> => {
+  const supabase = createClient()
+
+  const { error } = await supabase.from("notifications").delete().eq("id", id)
+  if (error) {
+    console.error("Error deleting notification:", error)
+    return false
+  }
+  return true
+}
+
+// Branch operations
+export const getBranches = async (): Promise<DatabaseBranch[]> => {
+  const supabase = createClient()
+
+  const { data, error } = await supabase.from("branches").select("*").order("name")
+
+  if (error) {
+    console.error("Error fetching branches:", error)
+    return []
+  }
+
+  return data || []
+}
+
+export const createBranch = async (
+  branch: Omit<DatabaseBranch, "id" | "created_at">,
+): Promise<DatabaseBranch | null> => {
+  const supabase = createClient()
+
+  const { data, error } = await supabase.from("branches").insert(branch).select().single()
+
+  if (error) {
+    console.error("Error creating branch:", error)
+    return null
+  }
+
+  return data
+}
+
+export const updateBranch = async (id: string, updates: Partial<DatabaseBranch>): Promise<boolean> => {
+  const supabase = createClient()
+
+  const { error } = await supabase.from("branches").update(updates).eq("id", id)
+
+  if (error) {
+    console.error("Error updating branch:", error)
+    return false
+  }
+
+  return true
+}
+
+export const deleteBranch = async (id: string): Promise<{ success: boolean; message?: string }> => {
+  const supabase = createClient()
+
+  const { error } = await supabase.from("branches").delete().eq("id", id)
+
+  if (error) {
+    // Foreign key violation -- assets or users still reference this branch.
+    if (error.code === "23503") {
+      return {
+        success: false,
+        message: "This branch still has assets or users assigned to it. Reassign them first.",
+      }
+    }
+    console.error("Error deleting branch:", error)
+    return { success: false, message: "Failed to delete branch." }
+  }
+
+  return { success: true }
 }

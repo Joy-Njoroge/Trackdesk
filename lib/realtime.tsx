@@ -3,17 +3,19 @@
 import React, { createContext, useContext, useEffect, useState } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { useAuth } from "@/lib/auth"
-import type { RealtimeChannel } from "@supabase/supabase-js"
-import type { DatabaseTicket, DatabaseAsset, DatabaseActivityLog } from "@/lib/database"
+import type { RealtimeChannel, RealtimePostgresChangesPayload, RealtimePostgresInsertPayload } from "@supabase/supabase-js"
+import type { DatabaseTicket, DatabaseAsset, DatabaseActivityLog, DatabaseNotification } from "@/lib/database"
 
 interface RealtimeContextType {
   tickets: DatabaseTicket[]
   assets: DatabaseAsset[]
   activityLogs: DatabaseActivityLog[]
+  notifications: DatabaseNotification[]
   isConnected: boolean
   subscribeToTickets: () => void
   subscribeToAssets: () => void
   subscribeToActivity: () => void
+  subscribeToNotifications: () => void
   unsubscribeAll: () => void
 }
 
@@ -24,6 +26,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   const [tickets, setTickets] = useState<DatabaseTicket[]>([])
   const [assets, setAssets] = useState<DatabaseAsset[]>([])
   const [activityLogs, setActivityLogs] = useState<DatabaseActivityLog[]>([])
+  const [notifications, setNotifications] = useState<DatabaseNotification[]>([])
   const [isConnected, setIsConnected] = useState(false)
   const [channels, setChannels] = useState<RealtimeChannel[]>([])
 
@@ -41,7 +44,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
           schema: "public",
           table: "tickets",
         },
-        async (payload) => {
+        async (payload: RealtimePostgresChangesPayload<DatabaseTicket>) => {
           console.log("Ticket change received:", payload)
 
           if (payload.eventType === "INSERT") {
@@ -81,7 +84,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
           }
         },
       )
-      .subscribe((status) => {
+      .subscribe((status: string) => {
         if (status === "SUBSCRIBED") {
           setIsConnected(true)
         }
@@ -102,7 +105,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
           schema: "public",
           table: "assets",
         },
-        async (payload) => {
+        async (payload: RealtimePostgresChangesPayload<DatabaseAsset>) => {
           console.log("Asset change received:", payload)
 
           if (payload.eventType === "INSERT") {
@@ -153,7 +156,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
           schema: "public",
           table: "activity_logs",
         },
-        async (payload) => {
+        async (payload: RealtimePostgresInsertPayload<DatabaseActivityLog>) => {
           console.log("Activity change received:", payload)
 
           // Fetch the complete activity log with user relation
@@ -169,6 +172,31 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
           if (data) {
             setActivityLogs((prev) => [data, ...prev.slice(0, 49)]) // Keep only last 50
           }
+        },
+      )
+      .subscribe()
+
+    setChannels((prev) => [...prev, channel])
+  }
+
+  const subscribeToNotifications = () => {
+    if (!isAuthenticated || !user) return
+
+    // Filtered server-side to this user's own rows -- unlike the other
+    // channels above, notifications are personal, so there's no reason to
+    // stream everyone else's over the wire at all.
+    const channel = supabase
+      .channel("notifications-changes")
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "notifications",
+          filter: `user_id=eq.${user.id}`,
+        },
+        (payload: RealtimePostgresInsertPayload<DatabaseNotification>) => {
+          setNotifications((prev) => [payload.new, ...prev])
         },
       )
       .subscribe()
@@ -195,13 +223,15 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
       tickets,
       assets,
       activityLogs,
+      notifications,
       isConnected,
       subscribeToTickets,
       subscribeToAssets,
       subscribeToActivity,
+      subscribeToNotifications,
       unsubscribeAll,
     }),
-    [tickets, assets, activityLogs, isConnected],
+    [tickets, assets, activityLogs, notifications, isConnected],
   )
 
   return <RealtimeContext.Provider value={value}>{children}</RealtimeContext.Provider>
@@ -243,4 +273,14 @@ export function useRealtimeActivity() {
   }, [])
 
   return { activityLogs, isConnected }
+}
+
+export function useRealtimeNotifications() {
+  const { notifications, subscribeToNotifications, isConnected } = useRealtime()
+
+  useEffect(() => {
+    subscribeToNotifications()
+  }, [])
+
+  return { notifications, isConnected }
 }

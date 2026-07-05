@@ -1,6 +1,7 @@
 "use client"
 
-// Simple toast replacement using browser alerts
+import { toast as sonnerToast } from "sonner"
+
 export function toast({
   title,
   description,
@@ -10,12 +11,10 @@ export function toast({
   description?: string
   variant?: "default" | "destructive"
 }) {
-  const message = [title, description].filter(Boolean).join(": ")
-
   if (variant === "destructive") {
-    alert(`❌ ${message}`)
+    sonnerToast.error(title, { description })
   } else {
-    alert(`✅ ${message}`)
+    sonnerToast.success(title, { description })
   }
 
   return {

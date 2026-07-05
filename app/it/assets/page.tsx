@@ -259,7 +259,7 @@ export default function ITAssetsPage() {
                       <SelectItem key={branch.id} value={branch.id}>
                         <div className="flex items-center gap-2">
                           <MapPin className="w-3 h-3" />
-                          {branch.name} ({branch.code})
+                          {branch.code === "HQ" ? "HQ" : branch.name.replace(/\s+Branch$/i, "").toUpperCase()}
                         </div>
                       </SelectItem>
                     ))}
@@ -343,9 +343,9 @@ export default function ITAssetsPage() {
                       </TableCell>
                     </TableRow>
                   ) : (
-                    filteredAssets.map((asset) => (
+                    filteredAssets.map((asset, index) => (
                       <TableRow key={asset.id}>
-                        <TableCell className="font-medium">{asset.asset_number || "N/A"}</TableCell>
+                        <TableCell className="font-medium">{asset.asset_number || index + 1}</TableCell>
                         <TableCell>
                           <div>
                             <div className="font-medium">{asset.name}</div>

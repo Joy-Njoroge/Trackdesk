@@ -58,10 +58,10 @@ export function ThemeProvider({
     setTheme,
   }
 
-  if (!mounted) {
-    return <>{children}</>
-  }
-
+  // The DOM class mutation above already guards on `mounted` to avoid a
+  // hydration mismatch -- but skipping the Provider itself meant any
+  // consumer of useTheme() during SSR (or before the mount effect runs)
+  // found no context at all and threw, crashing the whole page.
   return <ThemeProviderContext.Provider value={value}>{children}</ThemeProviderContext.Provider>
 }
 

@@ -25,3 +25,10 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# claude code local tooling config
+/.claude/
+
+# company inventory data (raw spreadsheets + extracted JSON, not app code)
+/scripts/data/
+*.xlsx

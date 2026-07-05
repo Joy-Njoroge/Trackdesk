@@ -11,7 +11,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { toast } from "@/hooks/use-toast"
-import { createAsset, updateAsset, getUsers, logActivity, type DatabaseAsset, type DatabaseUser } from "@/lib/database"
+import { createAsset, updateAsset, findOrCreateUserByName, logActivity, type DatabaseAsset } from "@/lib/database"
 import { useAuth } from "@/lib/auth"
 import { Loader2 } from "lucide-react"
 
@@ -36,25 +36,16 @@ export default function AssetForm({ initialData = null, onSuccess }: AssetFormPr
     warranty_expiry: initialData?.warranty_expiry
       ? new Date(initialData.warranty_expiry).toISOString().split("T")[0]
       : "",
-    assigned_to: initialData?.assigned_to || null,
+    assigned_date: initialData?.assigned_date ? new Date(initialData.assigned_date).toISOString().split("T")[0] : "",
   })
+  const [assignedToName, setAssignedToName] = useState(initialData?.assigned_user?.name || "")
   const [loading, setLoading] = useState(false)
-  const [availableUsers, setAvailableUsers] = useState<DatabaseUser[]>([])
 
   useEffect(() => {
     if (!authLoading && (!isAuthenticated || !isITStaff)) {
       router.replace("/login")
     }
   }, [isAuthenticated, isITStaff, authLoading, router])
-
-  useEffect(() => {
-    const loadUsers = async () => {
-      const users = await getUsers()
-      const activeEmployees = users.filter((u) => u.status === "active" && u.role === "employee")
-      setAvailableUsers(activeEmployees)
-    }
-    loadUsers()
-  }, [])
 
   if (authLoading || !isAuthenticated || !isITStaff) {
     return (
@@ -84,6 +75,23 @@ export default function AssetForm({ initialData = null, onSuccess }: AssetFormPr
     }
 
     try {
+      let status = (formData.status as "available" | "assigned" | "maintenance" | "retired") || "available"
+      let assignedTo: string | null = null
+
+      // An asset under maintenance or retired shouldn't carry an active assignee --
+      // clear it instead of silently leaving assigned_to set while status says otherwise.
+      if (status === "maintenance" || status === "retired") {
+        if (assignedToName.trim()) {
+          toast({
+            title: "Assignment cleared",
+            description: "Assets marked as maintenance or retired can't have an assignee.",
+          })
+        }
+      } else {
+        assignedTo = await findOrCreateUserByName(assignedToName)
+        status = assignedTo ? "assigned" : "available"
+      }
+
       if (initialData) {
         const success = await updateAsset(initialData.id, {
           name: formData.name || "",
@@ -93,10 +101,11 @@ export default function AssetForm({ initialData = null, onSuccess }: AssetFormPr
           condition: (formData.condition as "excellent" | "good" | "fair" | "poor") || "excellent",
           location: formData.location || null,
           notes: formData.notes || null,
-          status: (formData.status as "available" | "assigned" | "maintenance" | "retired") || "available",
+          status,
           purchase_date: formData.purchase_date || null,
           warranty_expiry: formData.warranty_expiry || null,
-          assigned_to: formData.assigned_to || null,
+          assigned_to: assignedTo,
+          assigned_date: formData.assigned_date || null,
         })
 
         if (success) {
@@ -120,10 +129,11 @@ export default function AssetForm({ initialData = null, onSuccess }: AssetFormPr
           condition: (formData.condition as "excellent" | "good" | "fair" | "poor") || "excellent",
           location: formData.location || null,
           notes: formData.notes || null,
-          status: (formData.status as "available" | "assigned" | "maintenance" | "retired") || "available",
+          status,
           purchase_date: formData.purchase_date || null,
           warranty_expiry: formData.warranty_expiry || null,
-          assigned_to: formData.assigned_to || null,
+          assigned_to: assignedTo,
+          assigned_date: formData.assigned_date || null,
         })
 
         if (newAsset) {
@@ -270,30 +280,26 @@ export default function AssetForm({ initialData = null, onSuccess }: AssetFormPr
             </div>
           </div>
 
-          <div className="space-y-1">
-            <Label htmlFor="assigned_to">Assigned To (Employee)</Label>
-            <Select
-              value={formData.assigned_to || "Unassigned"}
-              onValueChange={(value) => {
-                setFormData((prev) => ({
-                  ...prev,
-                  assigned_to: value === "Unassigned" ? null : value,
-                  status: value === "Unassigned" ? "available" : "assigned",
-                }))
-              }}
-            >
-              <SelectTrigger id="assigned_to">
-                <SelectValue placeholder="Select employee (optional)" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="Unassigned">Unassigned</SelectItem>
-                {availableUsers.map((user) => (
-                  <SelectItem key={user.id} value={user.id}>
-                    {user.name} ({user.department})
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-1">
+              <Label htmlFor="assigned_to_name">Assigned To (Employee)</Label>
+              <Input
+                id="assigned_to_name"
+                value={assignedToName}
+                onChange={(e) => setAssignedToName(e.target.value)}
+                placeholder="Type a name, or leave blank if unassigned"
+              />
+              <p className="text-xs text-muted-foreground">
+                {initialData?.assigned_user?.name
+                  ? `Currently assigned to ${initialData.assigned_user.name}. Type a different name to reassign.`
+                  : "If this person isn't in the system yet, typing their name here will add them."}
+              </p>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="assigned_date">Date Issued</Label>
+              <Input id="assigned_date" type="date" value={formData.assigned_date || ""} onChange={handleChange} />
+              <p className="text-xs text-muted-foreground">Leave blank if not known.</p>
+            </div>
           </div>
 
           <Button type="submit" className="w-full" disabled={loading}>

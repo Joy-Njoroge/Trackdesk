@@ -4,14 +4,15 @@ import type React from "react"
 
 import { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
+import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { PasswordInput } from "@/components/ui/password-input"
 import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
 import { useAuth } from "@/lib/auth"
 import { toast } from "@/hooks/use-toast"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 
 export function LoginForm() {
   const [email, setEmail] = useState("")
@@ -97,9 +98,8 @@ export function LoginForm() {
           </div>
           <div className="grid gap-2">
             <Label htmlFor="password">Password</Label>
-            <Input
+            <PasswordInput
               id="password"
-              type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
@@ -118,6 +118,9 @@ export function LoginForm() {
           <Button type="submit" className="w-full" disabled={loading || authLoading}>
             {loading || authLoading ? "Logging in..." : "Login"}
           </Button>
+          <Link href="/forgot-password" className="block text-center text-sm font-medium text-blue-600 hover:underline">
+            Forgot your password?
+          </Link>
         </form>
       </CardContent>
     </Card>
@@ -130,7 +133,6 @@ export function SignupForm() {
   const [password, setPassword] = useState("")
   const [confirmPassword, setConfirmPassword] = useState("")
   const [department, setDepartment] = useState("")
-  const [role, setRole] = useState<"employee" | "it_technician" | "it_admin">("employee")
   const [loading, setLoading] = useState(false)
   const { signup } = useAuth()
   const router = useRouter()
@@ -149,7 +151,6 @@ export function SignupForm() {
       password: trimmedPassword,
       confirmPassword: trimmedConfirmPassword,
       department,
-      role,
     })
     setLoading(false)
 
@@ -193,9 +194,8 @@ export function SignupForm() {
           </div>
           <div className="grid gap-2">
             <Label htmlFor="password">Password</Label>
-            <Input
+            <PasswordInput
               id="password"
-              type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
@@ -203,9 +203,8 @@ export function SignupForm() {
           </div>
           <div className="grid gap-2">
             <Label htmlFor="confirm-password">Confirm Password</Label>
-            <Input
+            <PasswordInput
               id="confirm-password"
-              type="password"
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               required
@@ -221,21 +220,136 @@ export function SignupForm() {
               required
             />
           </div>
-          <div className="grid gap-2">
-            <Label htmlFor="role">Role</Label>
-            <Select value={role} onValueChange={(value: "employee" | "it_technician" | "it_admin") => setRole(value)}>
-              <SelectTrigger id="role">
-                <SelectValue placeholder="Select role" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="employee">Employee</SelectItem>
-                <SelectItem value="it_technician">IT Technician</SelectItem>
-                <SelectItem value="it_admin">IT Admin</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
           <Button type="submit" className="w-full" disabled={loading}>
             {loading ? "Signing up..." : "Sign Up"}
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
+  )
+}
+
+export function ForgotPasswordForm() {
+  const [email, setEmail] = useState("")
+  const [loading, setLoading] = useState(false)
+  const [sent, setSent] = useState(false)
+  const { requestPasswordReset } = useAuth()
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setLoading(true)
+    const { success, message } = await requestPasswordReset(email.trim())
+    setLoading(false)
+
+    // Always show the same success state regardless of whether the email
+    // matches an account -- confirming/denying account existence here would
+    // let anyone enumerate registered emails.
+    if (success) {
+      setSent(true)
+    } else {
+      toast({ title: "Error", description: message || "Something went wrong. Please try again.", variant: "destructive" })
+    }
+  }
+
+  if (sent) {
+    return (
+      <Card className="w-full max-w-md">
+        <CardHeader className="space-y-1">
+          <CardTitle className="text-2xl">Check your email</CardTitle>
+          <CardDescription>
+            If an account exists for {email}, we've sent a link to reset your password.
+          </CardDescription>
+        </CardHeader>
+      </Card>
+    )
+  }
+
+  return (
+    <Card className="w-full max-w-md">
+      <CardHeader className="space-y-1">
+        <CardTitle className="text-2xl">Forgot Password</CardTitle>
+        <CardDescription>Enter your email and we'll send you a link to reset your password.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form onSubmit={handleSubmit} className="grid gap-4">
+          <div className="grid gap-2">
+            <Label htmlFor="email">Email</Label>
+            <Input
+              id="email"
+              type="email"
+              placeholder="m@example.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+            />
+          </div>
+          <Button type="submit" className="w-full" disabled={loading}>
+            {loading ? "Sending..." : "Send Reset Link"}
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
+  )
+}
+
+export function ResetPasswordForm() {
+  const [password, setPassword] = useState("")
+  const [confirmPassword, setConfirmPassword] = useState("")
+  const [loading, setLoading] = useState(false)
+  const { updatePassword } = useAuth()
+  const router = useRouter()
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+
+    if (password !== confirmPassword) {
+      toast({ title: "Error", description: "Passwords do not match.", variant: "destructive" })
+      return
+    }
+    if (password.length < 6) {
+      toast({ title: "Error", description: "Password must be at least 6 characters.", variant: "destructive" })
+      return
+    }
+
+    setLoading(true)
+    const { success, message } = await updatePassword(password)
+    setLoading(false)
+
+    if (success) {
+      toast({ title: "Password Updated", description: "Your password has been reset. Please log in." })
+      router.push("/login")
+    } else {
+      toast({
+        title: "Error",
+        description: message || "Failed to reset password. The link may have expired.",
+        variant: "destructive",
+      })
+    }
+  }
+
+  return (
+    <Card className="w-full max-w-md">
+      <CardHeader className="space-y-1">
+        <CardTitle className="text-2xl">Reset Password</CardTitle>
+        <CardDescription>Enter a new password for your account.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form onSubmit={handleSubmit} className="grid gap-4">
+          <div className="grid gap-2">
+            <Label htmlFor="password">New Password</Label>
+            <PasswordInput id="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="confirm-password">Confirm New Password</Label>
+            <PasswordInput
+              id="confirm-password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              required
+            />
+          </div>
+          <Button type="submit" className="w-full" disabled={loading}>
+            {loading ? "Updating..." : "Update Password"}
           </Button>
         </form>
       </CardContent>

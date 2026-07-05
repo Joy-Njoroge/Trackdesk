@@ -13,18 +13,15 @@ import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
 import { Loader2, UserIcon, Mail, Building, BadgeIcon as IdCard, Calendar } from "lucide-react"
 import { toast } from "@/hooks/use-toast"
-import { mockUsers, simulateApiCall } from "@/lib/data"
+import { updateUser } from "@/lib/database"
 
 export default function ProfilePage() {
-  const { user, isAuthenticated, isLoading, login } = useAuth()
+  const { user, isAuthenticated, isLoading } = useAuth()
   const router = useRouter()
   const [isEditing, setIsEditing] = useState(false)
-  const [formData, setFormData] = useState({
-    name: user?.name || "",
-    email: user?.email || "",
-    department: user?.department || "",
-    employeeId: user?.employeeId || "",
-  })
+  const [displayName, setDisplayName] = useState(user?.name || "")
+  const [displayDepartment, setDisplayDepartment] = useState(user?.department || "")
+  const [formData, setFormData] = useState({ name: "", department: "" })
   const [isSaving, setIsSaving] = useState(false)
 
   useEffect(() => {
@@ -35,12 +32,9 @@ export default function ProfilePage() {
 
   useEffect(() => {
     if (user) {
-      setFormData({
-        name: user.name,
-        email: user.email,
-        department: user.department,
-        employeeId: user.employeeId || "",
-      })
+      setDisplayName(user.name)
+      setDisplayDepartment(user.department || "")
+      setFormData({ name: user.name, department: user.department || "" })
     }
   }, [user])
 
@@ -61,33 +55,19 @@ export default function ProfilePage() {
   const handleSave = async () => {
     setIsSaving(true)
     try {
-      // Simulate API call to update user data
-      const updatedUser = {
-        ...user,
-        name: formData.name,
-        email: formData.email,
-        department: formData.department,
-        employeeId: formData.employeeId,
-      }
+      const success = await updateUser(user.id, { name: formData.name, department: formData.department })
+      if (!success) throw new Error("Failed to update profile")
 
-      // Update mock data
-      const userIndex = mockUsers.findIndex((u) => u.id === user.id)
-      if (userIndex !== -1) {
-        mockUsers[userIndex] = updatedUser
-      }
+      // The global auth context only refetches on login/page refresh, not live --
+      // update local display state directly with what we just saved.
+      setDisplayName(formData.name)
+      setDisplayDepartment(formData.department)
 
-      await simulateApiCall(updatedUser)
-      // Re-login to update auth context with new user data (in a real app, this would be a refresh token or direct context update)
-      // For mock, we'll just update the local user state if possible or prompt re-login
-      // For simplicity in mock, we'll just show success and rely on next page load for full refresh if needed
       toast({
         title: "Profile Updated",
         description: "Your profile information has been successfully updated.",
       })
       setIsEditing(false)
-      // A more robust solution would involve updating the user object in the AuthContext directly
-      // For now, we'll just rely on the next page load or manual refresh to show changes
-      // If the user object in AuthContext is mutable, we could do: user.name = formData.name; etc.
     } catch (error) {
       toast({
         title: "Update Failed",
@@ -120,9 +100,9 @@ export default function ProfilePage() {
           <CardHeader className="flex flex-col items-center text-center">
             <Avatar className="h-24 w-24 mb-4 border-4 border-blue-200">
               <AvatarImage src={user.avatar || "/placeholder.svg?height=96&width=96&text=User"} />
-              <AvatarFallback className="text-4xl">{user.name.charAt(0).toUpperCase()}</AvatarFallback>
+              <AvatarFallback className="text-4xl">{displayName.charAt(0).toUpperCase()}</AvatarFallback>
             </Avatar>
-            <CardTitle className="text-2xl">{user.name}</CardTitle>
+            <CardTitle className="text-2xl">{displayName}</CardTitle>
             <CardDescription className="text-md text-gray-600">
               {user.role.replace("_", " ").toUpperCase()}
             </CardDescription>
@@ -139,7 +119,7 @@ export default function ProfilePage() {
                 <Label htmlFor="email" className="flex items-center gap-2">
                   <Mail className="h-4 w-4 text-muted-foreground" /> Email
                 </Label>
-                <Input id="email" type="email" value={formData.email} onChange={handleChange} readOnly={!isEditing} />
+                <Input id="email" type="email" value={user.email} readOnly className="bg-gray-100 text-gray-900" />
               </div>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -153,7 +133,7 @@ export default function ProfilePage() {
                 <Label htmlFor="employeeId" className="flex items-center gap-2">
                   <IdCard className="h-4 w-4 text-muted-foreground" /> Employee ID
                 </Label>
-                <Input id="employeeId" value={formData.employeeId} onChange={handleChange} readOnly={!isEditing} />
+                <Input id="employeeId" value={user.employee_id || "N/A"} readOnly className="bg-gray-100 text-gray-900" />
               </div>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -161,13 +141,18 @@ export default function ProfilePage() {
                 <Label htmlFor="createdAt" className="flex items-center gap-2">
                   <Calendar className="h-4 w-4 text-muted-foreground" /> Member Since
                 </Label>
-                <Input id="createdAt" value={new Date(user.createdAt).toLocaleDateString()} readOnly />
+                <Input id="createdAt" value={new Date(user.created_at).toLocaleDateString()} readOnly className="bg-gray-100 text-gray-900" />
               </div>
               <div className="space-y-1">
                 <Label htmlFor="lastLogin" className="flex items-center gap-2">
                   <Calendar className="h-4 w-4 text-muted-foreground" /> Last Login
                 </Label>
-                <Input id="lastLogin" value={new Date(user.lastLogin).toLocaleString()} readOnly />
+                <Input
+                  id="lastLogin"
+                  value={user.last_login ? new Date(user.last_login).toLocaleString() : "Never"}
+                  readOnly
+                  className="bg-gray-100 text-gray-900"
+                />
               </div>
             </div>
             {isEditing && (

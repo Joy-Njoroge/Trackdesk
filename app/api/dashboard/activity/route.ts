@@ -1,12 +1,27 @@
 import { NextResponse } from "next/server"
-import { getActivityLogs } from "@/lib/database"
+import { createClient } from "@/lib/supabase/server"
 
 export const dynamic = "force-dynamic"
 
 export async function GET() {
   try {
-    const activity = await getActivityLogs(5) // fetch last 5 logs
-    return NextResponse.json(activity)
+    // See app/api/dashboard/stats/route.ts -- must use the server client here,
+    // not lib/database.ts's getActivityLogs (browser client, no session in a
+    // route handler context, RLS silently returns nothing instead of erroring).
+    const supabase = createClient()
+
+    const { data, error } = await supabase
+      .from("activity_logs")
+      .select(`
+        *,
+        user:user_id(*)
+      `)
+      .order("created_at", { ascending: false })
+      .limit(5)
+
+    if (error) throw error
+
+    return NextResponse.json(data || [])
   } catch (error) {
     console.error("Error fetching activity logs:", error)
     return NextResponse.json({ error: "Failed to fetch activity" }, { status: 500 })

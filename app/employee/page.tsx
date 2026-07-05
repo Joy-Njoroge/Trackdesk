@@ -3,7 +3,14 @@
 import { MainNav } from "@/components/main-nav"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { getTicketsReportedByUser, getAssetRequestsByUserId, type Ticket, type AssetRequest } from "@/lib/data"
+import {
+  getTicketsReportedByUser,
+  getAssetRequestsByUserId,
+  getAssetsAssignedToUser,
+  type DatabaseTicket,
+  type DatabaseAssetRequest,
+  type DatabaseAsset,
+} from "@/lib/database"
 import { useAuth } from "@/lib/auth"
 import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
@@ -14,17 +21,37 @@ import { Badge } from "@/components/ui/badge"
 export default function EmployeeDashboardPage() {
   const { user, isAuthenticated, isEmployee, isLoading } = useAuth()
   const router = useRouter()
-  const [myTickets, setMyTickets] = useState<Ticket[]>([])
-  const [myRequests, setMyRequests] = useState<AssetRequest[]>([])
+  const [myTickets, setMyTickets] = useState<DatabaseTicket[]>([])
+  const [myRequests, setMyRequests] = useState<DatabaseAssetRequest[]>([])
+  const [myAssets, setMyAssets] = useState<DatabaseAsset[]>([])
+  const [isLoadingData, setIsLoadingData] = useState(true)
 
   useEffect(() => {
     if (!isLoading && (!isAuthenticated || !isEmployee)) {
       router.replace("/login")
     } else if (!isLoading && isAuthenticated && user) {
-      setMyTickets(getTicketsReportedByUser(user.id))
-      setMyRequests(getAssetRequestsByUserId(user.id))
+      loadDashboardData()
     }
   }, [isAuthenticated, isEmployee, isLoading, router, user])
+
+  const loadDashboardData = async () => {
+    if (!user) return
+    try {
+      setIsLoadingData(true)
+      const [tickets, requests, assets] = await Promise.all([
+        getTicketsReportedByUser(user.id),
+        getAssetRequestsByUserId(user.id),
+        getAssetsAssignedToUser(user.id),
+      ])
+      setMyTickets(tickets)
+      setMyRequests(requests)
+      setMyAssets(assets)
+    } catch (error) {
+      console.error("[v0] Error loading employee dashboard data:", error)
+    } finally {
+      setIsLoadingData(false)
+    }
+  }
 
   if (isLoading || !isAuthenticated || !isEmployee) {
     return (
@@ -35,33 +62,31 @@ export default function EmployeeDashboardPage() {
     )
   }
 
-  const openTickets = myTickets.filter((ticket) => ticket.status !== "Resolved" && ticket.status !== "Closed").length
-  const pendingRequests = myRequests.filter((request) => request.status === "Pending").length
+  const openTickets = myTickets.filter((ticket) => ticket.status !== "resolved" && ticket.status !== "closed").length
+  const pendingRequests = myRequests.filter((request) => request.status === "pending").length
 
-  const latestTickets = myTickets
-    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+  const latestTickets = [...myTickets]
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
     .slice(0, 5)
-  const latestRequests = myRequests
-    .sort((a, b) => new Date(b.requestDate).getTime() - new Date(a.requestDate).getTime())
+  const latestRequests = [...myRequests]
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
     .slice(0, 5)
 
-  const getStatusBadgeVariant = (status: Ticket["status"] | AssetRequest["status"]) => {
+  const getStatusBadgeVariant = (status: DatabaseTicket["status"] | DatabaseAssetRequest["status"]) => {
     switch (status) {
-      case "Open":
-      case "Pending":
+      case "open":
+      case "pending":
         return "destructive"
-      case "In Progress":
-      case "Approved":
+      case "in_progress":
+      case "approved":
         return "default"
-      case "Resolved":
-      case "Fulfilled":
+      case "resolved":
+      case "fulfilled":
         return "success"
-      case "Closed":
-      case "Rejected":
-      case "Cancelled":
+      case "closed":
+      case "rejected":
+      case "cancelled":
         return "outline"
-      case "Pending User":
-        return "secondary"
       default:
         return "outline"
     }
@@ -77,7 +102,7 @@ export default function EmployeeDashboardPage() {
             <p className="text-gray-600">Your personal IT support dashboard.</p>
           </div>
           <Link href="/notifications">
-            <Button variant="outline" className="flex items-center gap-2 bg-transparent">
+            <Button variant="outline" className="flex items-center gap-2 text-gray-700 dark:text-gray-200">
               <Bell className="h-5 w-5" />
               Notifications
             </Button>
@@ -111,8 +136,7 @@ export default function EmployeeDashboardPage() {
               <HardDrive className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold">{user?.employeeId ? myTickets.length : 0}</div>{" "}
-              {/* Placeholder, should fetch actual assigned assets */}
+              <div className="text-2xl font-bold">{myAssets.length}</div>
               <p className="text-xs text-muted-foreground">IT assets currently assigned to you</p>
             </CardContent>
           </Card>
@@ -132,11 +156,11 @@ export default function EmployeeDashboardPage() {
                   {latestTickets.map((ticket) => (
                     <li key={ticket.id} className="flex items-center justify-between">
                       <div className="flex flex-col">
-                        <Link href={`/employee/tickets/${ticket.id}`} className="font-medium hover:underline">
+                        <Link href={`/tickets/${ticket.id}`} className="font-medium hover:underline">
                           {ticket.title}
                         </Link>
                         <span className="text-sm text-muted-foreground">
-                          {new Date(ticket.createdAt).toLocaleDateString()}
+                          {new Date(ticket.created_at).toLocaleDateString()}
                         </span>
                       </div>
                       <Badge variant={getStatusBadgeVariant(ticket.status)}>{ticket.status}</Badge>
@@ -167,9 +191,9 @@ export default function EmployeeDashboardPage() {
                   {latestRequests.map((request) => (
                     <li key={request.id} className="flex items-center justify-between">
                       <div className="flex flex-col">
-                        <span className="font-medium">{request.assetType}</span>
+                        <span className="font-medium">{request.asset_type}</span>
                         <span className="text-sm text-muted-foreground">
-                          {new Date(request.requestDate).toLocaleDateString()}
+                          {new Date(request.created_at).toLocaleDateString()}
                         </span>
                       </div>
                       <Badge variant={getStatusBadgeVariant(request.status)}>{request.status}</Badge>
