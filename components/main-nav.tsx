@@ -8,7 +8,7 @@ import { useAuth } from "@/lib/auth"
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import { Bell, LogOut, Settings, UserIcon, LayoutDashboard, HardDrive, Ticket, Users, FileText, Building2 } from "lucide-react"
+import { Bell, LogOut, Settings, UserIcon, LayoutDashboard, HardDrive, Ticket, Users, FileText, Building2, Menu } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { getUnreadNotificationCount } from "@/lib/database"
 import { useRealtimeNotifications } from "@/lib/realtime"
@@ -78,11 +78,11 @@ export function MainNav() {
 
   return (
     <div className="border-b bg-white px-4 py-3 shadow-sm dark:border-gray-800 dark:bg-gray-950">
-      <div className="container mx-auto flex h-10 items-center justify-between">
-        <Link href="/" className="flex items-center space-x-2">
+      <div className="container mx-auto flex h-10 items-center justify-between gap-2">
+        <Link href="/" className="flex items-center space-x-2 shrink-0">
           <span className="text-xl font-bold text-gray-900 dark:text-gray-50">TrackDesk</span>
         </Link>
-        <nav className="flex items-center space-x-4">
+        <nav className="hidden md:flex items-center space-x-4">
           {navItems.map((item) => (
             <Link
               key={item.href}
@@ -99,7 +99,25 @@ export function MainNav() {
             </Link>
           ))}
         </nav>
-        <div className="flex items-center space-x-4">
+        <div className="flex items-center space-x-2 md:space-x-4">
+          {isAuthenticated && navItems.length > 0 && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon" className="md:hidden">
+                  <Menu className="h-5 w-5 text-gray-700 dark:text-gray-200" />
+                  <span className="sr-only">Open navigation menu</span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="w-56">
+                {navItems.map((item) => (
+                  <DropdownMenuItem key={item.href} onClick={() => router.push(item.href)}>
+                    <item.icon className="mr-2 h-4 w-4" />
+                    <span>{item.name}</span>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
           {isAuthenticated && (
             <>
               <Link href="/notifications" className="relative">
